@@ -2,6 +2,7 @@
 """游戏实体：背景、粒子、玩家、子弹、敌机、BOSS、道具。"""
 
 import math
+import os
 import random
 
 import pygame
@@ -38,6 +39,33 @@ GREY = PALETTE["grey"]
 ORANGE = PALETTE["orange"]
 PURPLE = PALETTE["purple"]
 CYAN = PALETTE["cyan"]
+
+ASSET_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets")
+_SPRITE_CACHE = {}
+
+
+def load_sprite(name):
+    if name not in _SPRITE_CACHE:
+        path = os.path.join(ASSET_DIR, name)
+        _SPRITE_CACHE[name] = pygame.image.load(path).convert_alpha()
+    return _SPRITE_CACHE[name]
+
+
+def load_background(name):
+    key = "bg:" + name
+    if key not in _SPRITE_CACHE:
+        path = os.path.join(ASSET_DIR, name)
+        _SPRITE_CACHE[key] = pygame.image.load(path).convert()
+    return _SPRITE_CACHE[key]
+
+
+def white_silhouette(image):
+    key = ("silhouette", id(image))
+    if key not in _SPRITE_CACHE:
+        mask = pygame.mask.from_surface(image)
+        surf = mask.to_surface(setcolor=(255, 255, 255, 255), unsetcolor=(0, 0, 0, 0))
+        _SPRITE_CACHE[key] = surf.convert_alpha()
+    return _SPRITE_CACHE[key]
 
 
 class Star:
@@ -96,8 +124,13 @@ class Player(pygame.sprite.Sprite):
 
     def __init__(self):
         super().__init__()
-        self.base_image = self._build_image()
-        self.image = self.base_image
+        self.images = [
+            load_sprite("player_full.png"),
+            load_sprite("player_slight.png"),
+            load_sprite("player_damaged.png"),
+            load_sprite("player_very.png"),
+        ]
+        self.image = self.images[0]
         self.rect = self.image.get_rect(center=(SCREEN_W // 2, SCREEN_H - 110))
         self.lives = PLAYER["start_lives"]
         self.invincible = 0
@@ -107,14 +140,14 @@ class Player(pygame.sprite.Sprite):
         self.visible = True
         self.focused = False
 
-    @staticmethod
-    def _build_image():
-        surf = pygame.Surface((44, 52), pygame.SRCALPHA)
-        pts = [(22, 0), (0, 52), (44, 52)]
-        pygame.draw.polygon(surf, BLUE, pts, 0)
-        pygame.draw.polygon(surf, WHITE, pts, 2)
-        pygame.draw.polygon(surf, LIGHT_BLUE, [(22, 12), (13, 40), (31, 40)])
-        return surf
+    def _current_image(self):
+        if self.lives >= 4:
+            return self.images[0]
+        if self.lives == 3:
+            return self.images[1]
+        if self.lives == 2:
+            return self.images[2]
+        return self.images[3]
 
     @property
     def hitbox(self):
@@ -155,9 +188,9 @@ class Player(pygame.sprite.Sprite):
 
     def draw(self, surf, focused=False):
         if self.visible:
-            surf.blit(self.image, self.rect)
+            surf.blit(self._current_image(), self.rect)
         if self.shield > 0:
-            pygame.draw.circle(surf, CYAN, self.rect.center, 34, 2)
+            pygame.draw.circle(surf, CYAN, self.rect.center, 36, 2)
         if focused:
             pygame.draw.circle(surf, CYAN, self.hitbox.center, 3)
 
@@ -165,9 +198,7 @@ class Player(pygame.sprite.Sprite):
 class Bullet(pygame.sprite.Sprite):
     def __init__(self, pos, vx=0.0, vy=-10.0, color=None):
         super().__init__()
-        self.image = pygame.Surface((6, 16), pygame.SRCALPHA)
-        pygame.draw.rect(self.image, color or YELLOW, (0, 0, 6, 16), border_radius=3)
-        pygame.draw.rect(self.image, WHITE, (1, 1, 4, 10))
+        self.image = load_sprite("bullet_drone.png" if color == CYAN else "bullet_player.png")
         self.rect = self.image.get_rect(midbottom=pos)
         self.vx = vx
         self.vy = vy
@@ -187,9 +218,7 @@ class Bullet(pygame.sprite.Sprite):
 class EnemyBullet(pygame.sprite.Sprite):
     def __init__(self, pos, vx=0.0, vy=4.5):
         super().__init__()
-        self.image = pygame.Surface((10, 10), pygame.SRCALPHA)
-        pygame.draw.circle(self.image, PURPLE, (5, 5), 5)
-        pygame.draw.circle(self.image, WHITE, (5, 5), 2)
+        self.image = load_sprite("bullet_enemy.png")
         self.rect = self.image.get_rect(center=pos)
         self.vx = vx
         self.vy = vy
@@ -209,6 +238,12 @@ class EnemyBullet(pygame.sprite.Sprite):
 class Enemy(pygame.sprite.Sprite):
     """小怪：3 种体型，有血量、受击闪白和直线/波浪/横穿路径。"""
 
+    _ASSETS = {
+        "small": "enemy_small.png",
+        "mid": "enemy_mid.png",
+        "big": "enemy_big.png",
+    }
+
     def __init__(self, kind, x, y, stage=1, path=None):
         super().__init__()
         spec = ENEMY_SPECS[kind]
@@ -225,24 +260,15 @@ class Enemy(pygame.sprite.Sprite):
         self.x = float(x)
         self.y = float(y)
         self.base_x = float(x)
-        self.normal_image = self._build_image(spec, white=False)
-        self.flash_image = self._build_image(spec, white=True)
+        self.normal_image = self._build_image(kind, white=False)
+        self.flash_image = self._build_image(kind, white=True)
         self.image = self.normal_image
         self.rect = self.image.get_rect(center=(int(self.x), int(self.y)))
 
-    @staticmethod
-    def _build_image(spec, white):
-        w, h = spec["size"]
-        surf = pygame.Surface((w, h), pygame.SRCALPHA)
-        pts = [(w // 2, h), (0, 0), (w, 0)]
-        if white:
-            pygame.draw.polygon(surf, WHITE, pts, 0)
-            return surf
-        pygame.draw.polygon(surf, spec["color"], pts, 0)
-        pygame.draw.polygon(surf, WHITE, pts, 2)
-        pygame.draw.polygon(surf, (255, 210, 200),
-                            [(w // 2, h * 0.62), (w * 0.32, h * 0.18), (w * 0.68, h * 0.18)])
-        return surf
+    @classmethod
+    def _build_image(cls, kind, white):
+        image = load_sprite(cls._ASSETS[kind])
+        return white_silhouette(image) if white else image
 
     def hit(self, damage):
         self.hp -= damage
@@ -288,8 +314,8 @@ class Enemy(pygame.sprite.Sprite):
 class Boss(pygame.sprite.Sprite):
     """每关末尾的 BOSS：扇形弹幕与瞄准弹交替发射。"""
 
-    SIZE = (132, 86)
-    TARGET_Y = 132.0
+    SIZE = (132, 147)
+    TARGET_Y = 175.0
 
     def __init__(self, stage):
         super().__init__()
@@ -300,7 +326,7 @@ class Boss(pygame.sprite.Sprite):
         self.normal_image = self._build_image(white=False)
         self.flash_image = self._build_image(white=True)
         self.image = self.normal_image
-        self.rect = self.image.get_rect(center=(SCREEN_W // 2, -120))
+        self.rect = self.image.get_rect(center=(SCREEN_W // 2, -self.SIZE[1] // 2 - 10))
         self.x = float(self.rect.centerx)
         self.y = float(self.rect.centery)
         self.age = 0
@@ -316,18 +342,8 @@ class Boss(pygame.sprite.Sprite):
 
     @classmethod
     def _build_image(cls, white):
-        w, h = cls.SIZE
-        surf = pygame.Surface((w, h), pygame.SRCALPHA)
-        pts = [(w // 2, h), (16, h * 0.55), (0, h * 0.2), (w * 0.3, 0),
-               (w * 0.7, 0), (w, h * 0.2), (w - 16, h * 0.55)]
-        if white:
-            pygame.draw.polygon(surf, WHITE, pts, 0)
-            return surf
-        pygame.draw.polygon(surf, (170, 40, 90), pts, 0)
-        pygame.draw.polygon(surf, WHITE, pts, 2)
-        pygame.draw.polygon(surf, (230, 90, 120),
-                            [(w // 2, h * 0.78), (w * 0.3, h * 0.28), (w * 0.7, h * 0.28)])
-        return surf
+        image = load_sprite("boss.png")
+        return white_silhouette(image) if white else image
 
     def hit(self, damage):
         self.hp = max(0, self.hp - damage)
@@ -404,19 +420,22 @@ class Boss(pygame.sprite.Sprite):
 
 
 class PowerBall(pygame.sprite.Sprite):
-    """道具球：回血、升火力、充能、护盾。"""
+    """道具球：回血、升火力、充能、护盾、僚机。"""
+
+    _ASSETS = {
+        "heal": "powerup_heal.png",
+        "power": "powerup_power.png",
+        "energy": "powerup_energy.png",
+        "shield": "powerup_shield.png",
+        "drone": "powerup_drone.png",
+    }
 
     def __init__(self, kind, center):
         super().__init__()
         if kind not in POWERUPS:
             kind = "energy"
         self.kind = kind
-        r = 12
-        self.base_image = pygame.Surface((r * 2, r * 2), pygame.SRCALPHA)
-        color = POWERUPS[kind]["color"]
-        pygame.draw.circle(self.base_image, color, (r, r), r)
-        pygame.draw.circle(self.base_image, WHITE, (r, r), r, 2)
-        self._draw_icon(self.base_image, r, kind)
+        self.base_image = load_sprite(self._ASSETS[kind])
         self.image = self.base_image
         self.x = float(center[0])
         self.base_x = float(center[0])
@@ -425,28 +444,6 @@ class PowerBall(pygame.sprite.Sprite):
         self.age = random.randint(0, 60)
         self.sway_seed = random.uniform(0, math.tau)
         self.fall_speed = 1.9
-
-    @staticmethod
-    def _draw_icon(surf, r, kind):
-        if kind == "heal":
-            pygame.draw.rect(surf, WHITE, (r - 2, r - 7, 4, 14))
-            pygame.draw.rect(surf, WHITE, (r - 7, r - 2, 14, 4))
-        elif kind == "power":
-            pygame.draw.polygon(surf, WHITE, [
-                (r, r - 8), (r - 6, r + 1), (r - 2, r + 1),
-                (r - 2, r + 7), (r + 2, r + 7), (r + 2, r + 1), (r + 6, r + 1),
-            ])
-        elif kind == "energy":
-            pygame.draw.polygon(surf, WHITE, [
-                (r + 2, r - 8), (r - 4, r), (r, r),
-                (r - 1, r + 8), (r + 5, r - 1), (r + 1, r - 1),
-            ])
-        elif kind == "drone":
-            pygame.draw.polygon(surf, WHITE, [
-                (r, r - 7), (r + 7, r + 5), (r, r + 1), (r - 7, r + 5),
-            ])
-        else:
-            pygame.draw.circle(surf, WHITE, (r, r), 6, 2)
 
     def update(self):
         self.age += 1
@@ -467,19 +464,10 @@ class Drone(pygame.sprite.Sprite):
         self.life = DRONE["life_frames"] if life is None else life
         self.age = random.randint(0, 60)
         self.fire_timer = random.randint(0, DRONE["fire_interval"])
-        self.image = self._build_image()
+        self.image = load_sprite("drone.png")
         self.rect = self.image.get_rect()
         self.x = None
         self.y = None
-
-    @staticmethod
-    def _build_image():
-        surf = pygame.Surface((22, 22), pygame.SRCALPHA)
-        pts = [(11, 1), (21, 19), (11, 14), (1, 19)]
-        pygame.draw.polygon(surf, LIGHT_BLUE, pts)
-        pygame.draw.polygon(surf, WHITE, pts, 1)
-        pygame.draw.circle(surf, CYAN, (11, 10), 3)
-        return surf
 
     def update(self, player, targets, bullets):
         self.age += 1

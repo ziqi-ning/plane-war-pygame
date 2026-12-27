@@ -1,6 +1,16 @@
 # 致谢与许可
 
-本项目为小组作业，玩法与结构参考了以下开源项目，代码均按本项目风格重新实现。未直接复制任何第三方源码文件。
+本项目为小组作业，玩法与结构参考了以下开源项目。代码逻辑按本项目风格重新实现，未直接复制第三方源码文件；部分视觉素材按其许可复用，来源如下。
+
+## 视觉素材
+
+- **飞船、敌机、BOSS、道具贴图**：来自 Foozle 的 CC0 素材包，经 `LukeTsengTW/pygame_space_shooting_game` 仓库整理：
+  - Void Main Ship: https://foozlecc.itch.io/void-main-ship
+  - Void Fleet Pack 1 / 2 / 3: https://foozlecc.itch.io/void-fleet-pack-1 、https://foozlecc.itch.io/void-fleet-pack-2 、https://foozlecc.itch.io/void-fleet-pack-3
+  - Void Pickups Pack: https://foozlecc.itch.io/void-pickups-pack
+  - 许可：CC0 1.0（https://creativecommons.org/publicdomain/zero/1.0/）
+- **关卡与主菜单背景**：来自 `LukeTsengTW/pygame_space_shooting_game` 的 `img/background/`，该仓库标注为 ChatGPT Image Generation 生成；本项目通过 `tools/process_backgrounds.py` 裁剪缩放为 480×700。
+- **充能图标与敌方子弹**：由 `tools/build_assets.py` 程序化绘制，随项目一并提供。
 
 ## LukeTsengTW/pygame_space_shooting_game
 

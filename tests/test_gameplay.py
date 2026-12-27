@@ -121,7 +121,7 @@ def test_boss_enters_fires_and_takes_damage():
     boss = Boss(1)
     assert boss.max_hp == 70
     bullets = pygame.sprite.Group()
-    for _ in range(160):
+    for _ in range(220):
         boss.update(bullets, target_pos=(240, 600))
     assert boss.entered is True
     for _ in range(200):
@@ -131,6 +131,43 @@ def test_boss_enters_fires_and_takes_damage():
     assert boss.hit(1) is False
     assert boss.hit(boss.hp) is True
     assert boss.hp == 0
+
+
+def test_asset_files_exist_with_expected_sizes():
+    from entities import load_background, load_sprite
+
+    expected = {
+        "player_full.png": (60, 53),
+        "player_slight.png": (60, 53),
+        "player_damaged.png": (60, 53),
+        "player_very.png": (60, 53),
+        "enemy_small.png": (33, 36),
+        "enemy_mid.png": (36, 39),
+        "enemy_big.png": (56, 56),
+        "boss.png": (132, 147),
+        "drone.png": (28, 28),
+        "powerup_heal.png": (36, 36),
+        "powerup_power.png": (36, 36),
+        "powerup_energy.png": (36, 36),
+        "powerup_shield.png": (36, 36),
+        "powerup_drone.png": (36, 36),
+        "bullet_player.png": (6, 32),
+        "bullet_drone.png": (6, 32),
+        "bullet_enemy.png": (14, 14),
+    }
+    for name, size in expected.items():
+        assert load_sprite(name).get_size() == size
+    for i in range(1, B.TOTAL_STAGES + 1):
+        assert load_background(f"bg_stage{i}.jpg").get_size() == (B.SCREEN_W, B.SCREEN_H)
+    assert load_background("bg_menu.jpg").get_size() == (B.SCREEN_W, B.SCREEN_H)
+
+
+def test_enemy_flash_uses_white_silhouette():
+    enemy = Enemy("small", 100, 100)
+    w, h = enemy.flash_image.get_size()
+    colors = [enemy.flash_image.get_at((x, y)) for y in range(0, h, 2) for x in range(0, w, 2)]
+    assert any(c.a > 0 and c.r == c.g == c.b == 255 for c in colors)
+    assert any(c.a == 0 for c in colors)
 
 
 def test_start_menu_selects_only_unlocked_stages(tmp_path):

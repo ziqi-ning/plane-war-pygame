@@ -31,8 +31,8 @@ PLAYER = {
     "focus_factor": 0.45,
     "invincible_frames": 120,
     "shield_frames": 360,
-    "hitbox_shrink": (-10, -8),
-    "focus_hitbox_shrink": (-18, -16),
+    "hitbox_shrink": (-26, -9),
+    "focus_hitbox_shrink": (-34, -17),
 }
 
 FIRE = {
@@ -65,7 +65,7 @@ DROP_PITY_KILLS = 10
 
 ENEMY_SPECS = {
     "small": {
-        "size": (26, 30),
+        "size": (33, 36),
         "speed": (5.0, 7.5),
         "hp": 1,
         "score": 30,
@@ -75,7 +75,7 @@ ENEMY_SPECS = {
         "color": PALETTE["red"],
     },
     "mid": {
-        "size": (38, 44),
+        "size": (36, 39),
         "speed": (3.2, 4.6),
         "hp": 3,
         "score": 60,
@@ -85,7 +85,7 @@ ENEMY_SPECS = {
         "color": (235, 90, 60),
     },
     "big": {
-        "size": (56, 64),
+        "size": (56, 56),
         "speed": (1.8, 2.6),
         "hp": 8,
         "score": 120,

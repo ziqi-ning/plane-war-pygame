@@ -1,6 +1,6 @@
 # 飞机大战（Python + Pygame）
 
-小组作业：在 VS Code 中运行的经典飞机大战。几何图形绘制，不需要任何图片素材。
+小组作业：在 VS Code 中运行的经典飞机大战。使用像素风太空飞船、关卡背景与发光弹幕贴图。
 
 ## 特性
 
@@ -9,7 +9,8 @@
 - 5 种道具：回血、升火力、充能、护盾、僚机
 - 能量清屏大招、三档火力、受击无敌帧、Shift 低速精准移动、键盘 / 鼠标切换
 - 暂停、选关、最高分与关卡进度自动存档
-- 全局数值集中在 `balance.py`，66 个自动化测试，并提供 GitHub Actions 配置模板
+- 5 套关卡星云背景与 1 套主菜单背景，玩家机按血量显示受损外观
+- 全局数值集中在 `balance.py`，68 个自动化测试，并提供 GitHub Actions 配置模板
 
 ## 环境与运行
 
@@ -56,11 +57,11 @@ python plane_war.py
 
 | 道具 | 外观 | 效果 |
 | --- | --- | --- |
-| 回血 | 绿底白十字 | 生命 +1（上限 5） |
-| 升火力 | 橙底白箭头 | 火力 +1（上限 3 级） |
-| 充能 | 黄底白闪电 | 能量 +25 |
-| 护盾 | 蓝底白圆环 | 6 秒无敌护盾 |
-| 僚机 | 蓝底白翼 | 召唤或刷新僚机，最多 2 架，持续 20 秒，自动索敌开火 |
+| 回血 | 紫金补给舱 | 生命 +1（上限 5） |
+| 升火力 | 红白武器模块 | 火力 +1（上限 3 级） |
+| 充能 | 黄色闪电 | 能量 +25 |
+| 护盾 | 青色能量盾 | 6 秒无敌护盾 |
+| 僚机 | 蓝青自动炮舱 | 召唤或刷新僚机，最多 2 架，持续 20 秒，自动索敌开火 |
 
 掉落概率：小怪 6%、中怪 15%、大怪 35%，随关卡略微提高；道具类型权重为回血 20 / 火力 26 / 充能 28 / 护盾 16 / 僚机 10。另有保底机制：每关累计 10 次未掉落击杀必定掉落一次，并且每关第一次保底掉落必为僚机，保证每关开头就能体验到僚机。
 
@@ -84,7 +85,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-测试覆盖数值缩放、编队布局、存档兼容与原子写、玩家/敌机/BOSS 行为、Shift 减速与判定框缩小、空格射击与冷却、Q 大招能量门槛、BOSS 狂暴提示、僚机与保底掉落、游戏内切换鼠标操作、关卡推进、道具效果与各界面绘制。Pygame 测试使用 dummy 显示驱动，无需真实窗口。`pytest.ini` 已把测试范围限定在 `tests/`，不会收集 `references/` 里的第三方测试。
+测试覆盖数值缩放、编队布局、存档兼容与原子写、贴图文件尺寸与受击白闪、玩家/敌机/BOSS 行为、Shift 减速与判定框缩小、空格射击与冷却、Q 大招能量门槛、BOSS 狂暴提示、僚机与保底掉落、游戏内切换鼠标操作、关卡推进、道具效果与各界面绘制。Pygame 测试使用 dummy 显示驱动，无需真实窗口。`pytest.ini` 已把测试范围限定在 `tests/`，不会收集 `references/` 里的第三方测试。
 
 ## 代码结构
 
@@ -95,6 +96,8 @@ python -m pytest -q
 | `entities.py` | `Player`、`Bullet`、`EnemyBullet`、`Enemy`、`Boss`、`PowerBall`、`Drone`、`Particle`、`Star` |
 | `plane_war.py` | `PlaneWar` 主循环、输入、关卡流程、碰撞、界面绘制 |
 | `tests/` | 单元测试与无头 Pygame 测试 |
+| `assets/` | 飞船、敌机、BOSS、道具、子弹贴图与关卡背景 |
+| `tools/` | 素材构建脚本：从参考仓库缩放转存 CC0 贴图并裁剪背景 |
 | `references/` | 本地克隆的参考开源项目，已加入 `.gitignore`，不会提交 |
 | `ci/github-actions.yml` | 可选 CI 模板：复制到 `.github/workflows/ci.yml` 并在带 `workflow` 权限的 token 下推送即可启用 |
 
@@ -113,11 +116,11 @@ python -m pytest -q
 
 ## 开源项目借鉴与出处
 
-实现前检索并对比了以下同类开源项目，仅借鉴设计思路并为本项目重新实现。详细许可声明见 `CREDITS.md`。四个仓库已浅克隆到 `references/` 目录方便本地对照（不提交到仓库）。
+实现前检索并对比了以下同类开源项目，借鉴设计思路，并按各自许可复用素材。详细许可声明见 `CREDITS.md`。四个仓库已浅克隆到 `references/` 目录方便本地对照（不提交到仓库）。
 
 | 项目 | 许可 | 借鉴点 |
 | --- | --- | --- |
-| [LukeTsengTW/pygame_space_shooting_game](https://github.com/LukeTsengTW/pygame_space_shooting_game) | MIT | 关卡解锁规则、难度倍率、存档兼容合并与原子写入、全局配置集中、键盘/鼠标控制模式、哨戒炮思路、测试 + CI 结构 |
+| [LukeTsengTW/pygame_space_shooting_game](https://github.com/LukeTsengTW/pygame_space_shooting_game) | MIT（代码）/ CC0（飞船与道具素材） | 关卡解锁规则、难度倍率、存档兼容合并与原子写入、全局配置集中、键盘/鼠标控制模式、哨戒炮思路、测试 + CI 结构；复用 Foozle CC0 飞船、敌机、BOSS 与道具贴图，以及关卡星云背景裁剪 |
 | [g-brrzzn/shootemup-Pygame](https://github.com/g-brrzzn/shootemup-Pygame) | AGPL-3.0 | 敌机编队管理器（V 字、横排、斜线、钳形、横穿）、道具摇摆运动、状态机与暂停界面、BOSS 多弹幕模式、追踪无人机思路 |
-| [msaad1999/GREY](https://github.com/msaad1999/GREY--Python3-2D-Game) | MIT | 随进度加强敌机与玩家升级的节奏 |
+| [msaad1999/GREY--Python3-2D-Game](https://github.com/msaad1999/GREY--Python3-2D-Game) | MIT | 随进度加强敌机与玩家升级的节奏 |
 | [Junieson/PlaneGame](https://github.com/Junieson/PlaneGame) | 未声明 | BOSS、血条、增益道具等玩法结构参考 |

@@ -39,8 +39,9 @@ from balance import (
     wave_interval,
 )
 from entities import (
-    BLACK, BLUE, CYAN, GREEN, GREY, LIGHT_BLUE, ORANGE, PURPLE, RED, WHITE, YELLOW,
+    BLUE, CYAN, GREEN, GREY, LIGHT_BLUE, ORANGE, PURPLE, RED, WHITE, YELLOW,
     Boss, Bullet, Drone, Enemy, Particle, Player, PowerBall, Star,
+    load_background, load_sprite,
 )
 from save_manager import load_state, save_state
 
@@ -98,6 +99,8 @@ class PlaneWar:
         self.unlocked = data["highest_unlocked_stage"]
         self.control_mode = data["control_mode"]
         self.selected_stage = self.unlocked
+        self.life_icon = pygame.transform.scale(load_sprite("player_full.png"), (30, 27))
+        self.menu_ship = pygame.transform.scale(load_sprite("player_full.png"), (84, 74))
 
         self.stars = [Star() for _ in range(70)]
         self.particles = []
@@ -114,13 +117,22 @@ class PlaneWar:
     def t(self, zh, en):
         return zh if self.cn else en
 
-    def text(self, surf, s, size, color, pos, anchor="topleft", alpha=255):
+    def text(self, surf, s, size, color, pos, anchor="topleft", alpha=255, shadow=True):
         img = self.font(size).render(s, True, color)
         if alpha < 255:
             img.set_alpha(alpha)
         rect = img.get_rect(**{anchor: pos})
+        if shadow:
+            shade = self.font(size).render(s, True, (0, 0, 0))
+            shade.set_alpha(int(alpha * 0.65))
+            surf.blit(shade, rect.move(1, 2))
         surf.blit(img, rect)
         return rect
+
+    def current_background(self):
+        if self.state == self.START:
+            return load_background("bg_menu.jpg")
+        return load_background(f"bg_stage{self.stage}.jpg")
 
     # ------------------------------------------------------------ 存档
     def save_progress(self):
@@ -482,8 +494,8 @@ class PlaneWar:
         if self.boss is not None:
             self.screen.blit(self.boss.image, self.boss.rect)
             if self.boss.enraged:
-                pygame.draw.rect(self.screen, (255, 190, 40),
-                                 self.boss.rect.inflate(10, 10), 2, border_radius=12)
+                pygame.draw.ellipse(self.screen, (255, 190, 40),
+                                    self.boss.rect.inflate(16, 16), 2)
         for drone in self.drones:
             drone.draw(self.screen)
         p.draw(self.screen, self.focused)
@@ -496,9 +508,8 @@ class PlaneWar:
                   17, LIGHT_BLUE, (W // 2, 12), anchor="midtop")
 
         for i in range(p.lives):
-            x = W - 26 - i * 26
-            pygame.draw.polygon(self.screen, RED, [(x, 18), (x - 9, 36), (x + 9, 36)])
-            pygame.draw.polygon(self.screen, WHITE, [(x, 18), (x - 9, 36), (x + 9, 36)], 1)
+            x = W - 22 - i * 30
+            self.screen.blit(self.life_icon, self.life_icon.get_rect(center=(x, 28)))
 
         if self.boss is not None and self.boss.max_hp > 0:
             ratio = max(0.0, self.boss.hp / self.boss.max_hp)
@@ -540,10 +551,11 @@ class PlaneWar:
             y += size + 20
 
     def draw_start(self):
-        plane_pts = [(W // 2, 26), (W // 2 - 22, 72), (W // 2 + 22, 72)]
-        pygame.draw.polygon(self.screen, BLUE, plane_pts)
-        pygame.draw.polygon(self.screen, WHITE, plane_pts, 2)
-        self.text(self.screen, self.t("飞机大战", "PLANE WAR"), 48, BLUE, (W // 2, 112), anchor="center")
+        shade = pygame.Surface((W, H), pygame.SRCALPHA)
+        shade.fill((0, 0, 0, 70))
+        self.screen.blit(shade, (0, 0))
+        self.screen.blit(self.menu_ship, self.menu_ship.get_rect(center=(W // 2, 46)))
+        self.text(self.screen, self.t("飞机大战", "PLANE WAR"), 48, (120, 200, 255), (W // 2, 112), anchor="center")
 
         mode_label = self.t("鼠标", "Mouse") if self.control_mode == 1 else self.t("键盘", "Keyboard")
         controls = [
@@ -575,16 +587,16 @@ class PlaneWar:
         if (pygame.time.get_ticks() // 480) % 2 == 0:
             self.text(self.screen, self.t("按 回车 开始游戏", "Press ENTER to start"),
                       26, WHITE, (W // 2, 486), anchor="center")
-        self.text(self.screen, self.t("道具：绿十字回血  黄闪电充能  橙箭头升火力",
-                                      "Items: heal / energy / power"), 14, (90, 100, 125),
+        self.text(self.screen, self.t("道具：回血舱  充能闪电  武器模块",
+                                      "Items: heal / energy / power"), 14, (150, 160, 190),
                   (W // 2, 536), anchor="center")
-        self.text(self.screen, self.t("蓝盾无敌  蓝翼僚机；每关末尾 BOSS，共 5 关",
-                                      "shield / drone; 5 stages, boss at the end"), 14, (90, 100, 125),
+        self.text(self.screen, self.t("护盾  僚机舱；每关末尾 BOSS，共 5 关",
+                                      "shield / drone; 5 stages, boss at the end"), 14, (150, 160, 190),
                   (W // 2, 560), anchor="center")
         self.text(self.screen, self.t("Esc 退出", "ESC to quit"), 16, GREY, (W // 2, 606), anchor="center")
 
     def draw(self):
-        self.screen.fill(BLACK)
+        self.screen.blit(self.current_background(), (0, 0))
         for s in self.stars:
             s.draw(self.screen)
         for pt in self.particles:
