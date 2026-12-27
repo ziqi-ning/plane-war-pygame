@@ -50,7 +50,8 @@ ENERGY = {
     "pickup_gain": 25,
     "kill_gain": {
         "small": 3, "mid": 6, "big": 12,
-        "darter": 4, "gunner": 9, "splitter": 9, "boss": 0,
+        "darter": 4, "gunner": 9, "splitter": 9,
+        "bomber": 8, "orbiter": 9, "carrier": 14, "bouncer": 8, "boss": 0,
     },
     "bomb_boss_damage": 25,
 }
@@ -133,6 +134,50 @@ ENEMY_SPECS = {
         "fire_pattern": "split",
         "color": (90, 210, 160),
     },
+    "bomber": {
+        "size": (42, 39),
+        "speed": (2.0, 2.8),
+        "hp": 6,
+        "score": 110,
+        "fire": 0.006,
+        "drop": 0.25,
+        "pattern": "straight",
+        "fire_pattern": "mine",
+        "color": (140, 200, 120),
+    },
+    "orbiter": {
+        "size": (38, 40),
+        "speed": (2.2, 2.8),
+        "hp": 5,
+        "score": 110,
+        "fire": 0.006,
+        "drop": 0.22,
+        "pattern": "orbit",
+        "fire_pattern": "ring",
+        "color": (200, 200, 120),
+    },
+    "carrier": {
+        "size": (56, 77),
+        "speed": (1.6, 2.2),
+        "hp": 7,
+        "score": 140,
+        "fire": 0.0,
+        "drop": 0.40,
+        "pattern": "straight",
+        "fire_pattern": None,
+        "color": (120, 180, 160),
+    },
+    "bouncer": {
+        "size": (46, 36),
+        "speed": (3.0, 3.8),
+        "hp": 4,
+        "score": 95,
+        "fire": 0.007,
+        "drop": 0.18,
+        "pattern": "sine",
+        "fire_pattern": "bounce",
+        "color": (210, 170, 120),
+    },
 }
 
 POWERUPS = {
@@ -152,19 +197,63 @@ BOSS = {
 
 BOSS_PATTERNS = {
     "normal": {
-        1: ("fan", "aimed", "wave"),
-        2: ("fan", "aimed", "wave", "rush"),
-        3: ("fan", "aimed", "split", "rush"),
-        4: ("fan", "aimed", "spiral", "wave", "rush"),
-        5: ("fan", "aimed", "spiral", "split", "homing", "rush"),
+        1: ("fan", "aimed", "wave", "trapezoid"),
+        2: ("fan", "aimed", "wave", "rush", "bounce", "trapezoid"),
+        3: ("fan", "aimed", "split", "rush", "mine", "bounce", "trapezoid"),
+        4: ("fan", "aimed", "spiral", "wave", "rush", "curve", "mine", "laser", "trapezoid"),
+        5: (
+            "fan", "aimed", "spiral", "split", "homing", "rush",
+            "bounce", "mine", "curve", "laser", "trapezoid",
+        ),
     },
     "enraged": {
-        1: ("fan", "aimed", "ring"),
-        2: ("fan", "aimed", "ring", "homing", "rush"),
-        3: ("fan", "aimed", "ring", "split", "rush"),
-        4: ("fan", "aimed", "spiral", "ring", "homing", "rush"),
-        5: ("fan", "aimed", "spiral", "ring", "homing", "summon", "rush"),
+        1: ("fan", "aimed", "ring", "wave", "bounce"),
+        2: ("fan", "aimed", "ring", "homing", "rush", "mine", "trapezoid"),
+        3: ("fan", "aimed", "ring", "split", "rush", "bounce", "mine", "trapezoid", "laser"),
+        4: (
+            "fan", "aimed", "spiral", "ring", "homing", "rush",
+            "bounce", "curve", "mine", "laser", "trapezoid",
+        ),
+        5: (
+            "fan", "aimed", "spiral", "ring", "homing", "summon", "rush",
+            "bounce", "mine", "curve", "laser", "trapezoid",
+        ),
     },
+}
+
+BOSS_PROFILES = {
+    "battlecruiser": {
+        "asset": "boss_battlecruiser.png",
+        "size": (108, 132),
+        "target_y": 170.0,
+        "sway_amp": 120.0,
+        "sway_speed": 0.022,
+        "bob": 10.0,
+    },
+    "dreadnought": {
+        "asset": "boss_dreadnought.png",
+        "size": (102, 147),
+        "target_y": 180.0,
+        "sway_amp": 135.0,
+        "sway_speed": 0.018,
+        "bob": 14.0,
+    },
+    "overlord": {
+        "asset": "boss_overlord.png",
+        "size": (144, 194),
+        "target_y": 240.0,
+        "sway_amp": 140.0,
+        "sway_speed": 0.016,
+        "bob": 10.0,
+    },
+}
+
+BOSS_STAGES = {
+    1: "battlecruiser",
+    2: "battlecruiser",
+    3: "dreadnought",
+    4: "dreadnought",
+    5: "overlord",
 }
 
 TOTAL_STAGES = 5
@@ -190,30 +279,40 @@ STAGE_SCALING = {
 }
 
 FORMATION_TABLE = {
-    1: {"line": 3, "diagonal": 3, "v": 2, "darters": 2},
-    2: {"line": 2, "diagonal": 2, "v": 2, "cluster": 2, "sweep": 1, "darters": 2, "gunners": 2},
+    1: {"line": 2, "diagonal": 2, "v": 2, "darters": 2, "bombers": 1},
+    2: {
+        "line": 1, "diagonal": 1, "v": 1, "cluster": 1, "sweep": 1,
+        "darters": 2, "gunners": 2, "bombers": 1, "bouncers": 1,
+    },
     3: {
-        "line": 1, "diagonal": 1, "v": 2, "cluster": 2, "sweep": 1, "pincer": 1,
-        "darters": 2, "gunners": 2, "splitters": 2,
+        "line": 1, "cluster": 1, "sweep": 1, "pincer": 1,
+        "darters": 2, "gunners": 2, "splitters": 2, "bombers": 1,
+        "orbiters": 1, "bouncers": 2,
     },
     4: {
-        "v": 2, "cluster": 3, "sweep": 2, "pincer": 2,
-        "darters": 2, "gunners": 2, "splitters": 2, "diagonal": 1,
+        "v": 1, "cluster": 2, "sweep": 1, "pincer": 1,
+        "darters": 2, "gunners": 2, "splitters": 2, "bombers": 2,
+        "orbiters": 2, "bouncers": 2, "carriers": 1,
     },
     5: {
-        "v": 2, "cluster": 3, "sweep": 2, "pincer": 2,
-        "darters": 2, "gunners": 3, "splitters": 3,
+        "v": 1, "cluster": 2, "sweep": 1, "pincer": 1,
+        "darters": 2, "gunners": 2, "splitters": 2, "bombers": 2,
+        "orbiters": 2, "bouncers": 2, "carriers": 2,
     },
 }
 
 ALL_FORMATIONS = (
     "line", "diagonal", "v", "cluster", "sweep", "pincer",
-    "darters", "gunners", "splitters",
+    "darters", "gunners", "splitters", "bombers", "orbiters", "carriers", "bouncers",
 )
 
 
 def clamp_stage(stage):
     return max(1, min(TOTAL_STAGES, int(stage)))
+
+
+def boss_profile(stage):
+    return BOSS_PROFILES[BOSS_STAGES[clamp_stage(stage)]]
 
 
 def stage_speed_multiplier(stage):
@@ -374,7 +473,7 @@ def formation_layout(name, stage, rng=random):
                 "kind": "darter",
                 "x": _clamp_x(64 + i * 70),
                 "y": -36 - (i % 2) * 44,
-                "path": "zigzag",
+                "path": "zigzag" if i % 2 == 0 else "dive",
             })
 
     elif name == "gunners":
@@ -393,6 +492,30 @@ def formation_layout(name, stage, rng=random):
         layout.append({"kind": "splitter", "x": _clamp_x(center - 48), "y": -40, "path": "sine"})
         layout.append({"kind": "splitter", "x": _clamp_x(center + 48), "y": -80, "path": "sine"})
         layout.append({"kind": "small", "x": _clamp_x(center), "y": -110, "path": "straight"})
+
+    elif name == "bombers":
+        center = rng.randint(130, SCREEN_W - 130)
+        layout.append({"kind": "bomber", "x": _clamp_x(center - 60), "y": -44, "path": "straight"})
+        layout.append({"kind": "bomber", "x": _clamp_x(center + 60), "y": -88, "path": "straight"})
+        layout.append({"kind": "small", "x": center, "y": -120, "path": "straight"})
+
+    elif name == "orbiters":
+        center = rng.randint(150, SCREEN_W - 150)
+        layout.append({"kind": "orbiter", "x": _clamp_x(center - 70), "y": -44, "path": "orbit"})
+        layout.append({"kind": "orbiter", "x": _clamp_x(center + 70), "y": -44, "path": "orbit"})
+        layout.append({"kind": "small", "x": center, "y": -100, "path": "straight"})
+
+    elif name == "carriers":
+        center = rng.randint(120, SCREEN_W - 120)
+        layout.append({"kind": "carrier", "x": center, "y": -64, "path": "straight"})
+        layout.append({"kind": "small", "x": _clamp_x(center - 70), "y": -50, "path": "straight"})
+        layout.append({"kind": "small", "x": _clamp_x(center + 70), "y": -50, "path": "straight"})
+
+    elif name == "bouncers":
+        center = rng.randint(130, SCREEN_W - 130)
+        layout.append({"kind": "bouncer", "x": _clamp_x(center - 56), "y": -44, "path": "sine"})
+        layout.append({"kind": "bouncer", "x": _clamp_x(center + 56), "y": -84, "path": "sine"})
+        layout.append({"kind": "small", "x": center, "y": -112, "path": "straight"})
 
     else:
         return formation_layout("line", stage, rng)

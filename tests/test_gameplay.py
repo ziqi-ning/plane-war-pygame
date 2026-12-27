@@ -33,7 +33,7 @@ def bring_boss_on_screen(game):
     boss = game.boss
     boss.entered = True
     boss.x = B.SCREEN_W / 2
-    boss.y = boss.TARGET_Y
+    boss.y = boss.target_y
     boss.rect.center = (int(boss.x), int(boss.y))
 
 
@@ -128,6 +128,16 @@ def test_new_enemy_paths_behave_differently():
         dive.update()
     assert dive.speed > speed_before
 
+    orbiter = Enemy("orbiter", 200, -40, stage=1, path="orbit")
+    orbiter.orbit_cy = 200
+    orbiter.orbit_radius = 60
+    start_x = orbiter.x
+    for _ in range(150):
+        orbiter.update()
+    assert orbiter.orbit_active is True
+    assert abs(orbiter.x - start_x) > 10
+    assert abs(orbiter.y - 200) <= 65
+
 
 def test_enemy_fire_patterns_aimed_and_split():
     gunner = Enemy("gunner", 200, 200, stage=1, path="hover")
@@ -179,11 +189,12 @@ def test_enemy_bullet_effects():
 def test_boss_uses_all_pattern_types():
     boss = Boss(5)
     boss.entered = True
-    boss.y = boss.TARGET_Y
+    boss.y = boss.target_y
     boss.rect.center = (int(boss.x), int(boss.y))
     expected_counts = {
         "fan": 5, "aimed": 3, "ring": 10, "wave": 5,
         "homing": 3, "split": 2, "spiral": 5, "rush": 5,
+        "bounce": 5, "mine": 2, "curve": 4, "laser": 1,
     }
     for name, count in expected_counts.items():
         bullets = pygame.sprite.Group()
@@ -197,6 +208,15 @@ def test_boss_uses_all_pattern_types():
             assert all(b.effect == "split" for b in bullets)
         if name == "rush":
             assert all(b.effect == "accelerate" for b in bullets)
+        if name == "bounce":
+            assert all(b.effect == "bounce" for b in bullets)
+        if name == "mine":
+            assert all(b.effect == "mine" for b in bullets)
+        if name == "curve":
+            assert all(b.effect == "curve" for b in bullets)
+        if name == "laser":
+            shot = next(iter(bullets))
+            assert shot.effect == "laser" and not shot.is_dangerous()
 
     enemies = pygame.sprite.Group()
     boss.use_pattern("summon", pygame.sprite.Group(), (240, 600), enemies)
@@ -204,11 +224,110 @@ def test_boss_uses_all_pattern_types():
     assert all(en.kind == "darter" for en in enemies)
 
 
+def test_boss_trapezoid_pattern_widens():
+    boss = Boss(1)
+    boss.entered = True
+    boss.y = boss.target_y
+    boss.rect.center = (int(boss.x), int(boss.y))
+    counts = []
+    for _ in range(4):
+        bullets = pygame.sprite.Group()
+        boss.use_pattern("trapezoid", bullets, (240, 600))
+        counts.append(len(bullets))
+    assert counts == [1, 3, 5, 7]
+
+
+def test_boss_profiles_by_stage():
+    assert Boss(1).size == (108, 132)
+    assert Boss(2).size == (108, 132)
+    assert Boss(3).size == (102, 147)
+    assert Boss(4).size == (102, 147)
+    assert Boss(5).size == (144, 194)
+    assert Boss(5).profile["asset"] == "boss_overlord.png"
+
+
+def test_new_enemy_fire_patterns():
+    bomber = Enemy("bomber", 200, 200, stage=1, path="straight")
+    bomber.fire_chance = 1.0
+    bullets = pygame.sprite.Group()
+    bomber.update(bullets, (240, 600))
+    assert len(bullets) == 1
+    assert next(iter(bullets)).effect == "mine"
+
+    orbiter = Enemy("orbiter", 200, 200, stage=1, path="orbit")
+    orbiter.fire_chance = 1.0
+    ring = pygame.sprite.Group()
+    orbiter.update(ring, (240, 600))
+    assert len(ring) == 8
+
+    bouncer = Enemy("bouncer", 200, 200, stage=1, path="sine")
+    bouncer.fire_chance = 1.0
+    bounce = pygame.sprite.Group()
+    bouncer.update(bounce, (240, 600))
+    assert len(bounce) == 2
+    assert all(b.effect == "bounce" for b in bounce)
+
+
+def test_new_bullet_effects_mine_bounce_curve_laser():
+    group = pygame.sprite.Group()
+    mine = EnemyBullet((100, 100), vx=0.0, vy=1.8, effect="mine")
+    group.add(mine)
+    for _ in range(60):
+        mine.update(None, group)
+    assert mine.vx == 0.0 and mine.vy == 0.0
+    for _ in range(30):
+        mine.update(None, group)
+    assert not mine.alive()
+    assert len(group) == 8
+
+    bounce_group = pygame.sprite.Group()
+    bounce = EnemyBullet((12, 100), vx=-3.0, vy=0.0, effect="bounce")
+    bounce_group.add(bounce)
+    for _ in range(5):
+        bounce.update()
+    assert bounce.vx > 0 and bounce.bounces == 1
+    steps = 0
+    while bounce_group and steps < 2000:
+        bounce.update()
+        steps += 1
+    assert bounce.bounces == 4
+
+    curve = EnemyBullet((100, 100), vx=3.0, vy=0.0, effect="curve", turn=1)
+    for _ in range(20):
+        curve.update()
+    assert curve.vy > 0.3
+
+    laser_group = pygame.sprite.Group()
+    laser = EnemyBullet((240, 300), vx=0.0, vy=0.0, effect="laser")
+    laser_group.add(laser)
+    assert laser.is_dangerous() is False
+    for _ in range(44):
+        laser.update()
+    assert laser.is_dangerous() is False
+    for _ in range(5):
+        laser.update()
+    assert laser.is_dangerous() is True
+    assert laser.image.get_size() == (26, 560)
+    for _ in range(20):
+        laser.update()
+    assert not laser.alive()
+
+
+def test_carrier_spawns_two_darters_on_death(tmp_path):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    carrier = Enemy("carrier", 200, 300, 1, "straight")
+    game.enemies.add(carrier)
+    game.on_enemy_killed(carrier)
+    darters = [en for en in game.enemies if en.kind == "darter"]
+    assert len(darters) == 2
+
+
 def test_boss_enraged_final_stage_summon_pattern():
     random.seed(4)
     boss = Boss(5)
     boss.entered = True
-    boss.y = boss.TARGET_Y
+    boss.y = boss.target_y
     boss.rect.center = (int(boss.x), int(boss.y))
     boss.hp = boss.max_hp // 2
     sequence = B.boss_pattern_sequence(5, enraged=True)
@@ -261,7 +380,13 @@ def test_asset_files_exist_with_expected_sizes():
         "enemy_darter.png": (39, 31),
         "enemy_gunner.png": (56, 22),
         "enemy_splitter.png": (36, 39),
-        "boss.png": (132, 147),
+        "enemy_bomber.png": (42, 39),
+        "enemy_orbiter.png": (38, 40),
+        "enemy_carrier.png": (56, 77),
+        "enemy_bouncer.png": (46, 36),
+        "boss_battlecruiser.png": (108, 132),
+        "boss_dreadnought.png": (102, 147),
+        "boss_overlord.png": (144, 194),
         "drone.png": (28, 28),
         "powerup_heal.png": (36, 36),
         "powerup_power.png": (36, 36),
@@ -274,6 +399,11 @@ def test_asset_files_exist_with_expected_sizes():
         "bullet_wave.png": (14, 14),
         "bullet_homing.png": (14, 14),
         "bullet_split.png": (22, 22),
+        "bullet_mine.png": (22, 22),
+        "bullet_bounce.png": (14, 14),
+        "bullet_curve.png": (14, 14),
+        "bullet_laser_warn.png": (10, 560),
+        "bullet_laser.png": (26, 560),
     }
     for name, size in expected.items():
         assert load_sprite(name).get_size() == size
@@ -447,7 +577,7 @@ def test_boss_enrage_adds_ring_pattern_and_faster_attacks():
     random.seed(2)
     boss = Boss(1)
     boss.entered = True
-    boss.y = boss.TARGET_Y
+    boss.y = boss.target_y
     boss.rect.center = (int(boss.x), int(boss.y))
     boss.hp = boss.max_hp // 2
     assert boss.enraged is True

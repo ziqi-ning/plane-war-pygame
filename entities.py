@@ -22,6 +22,7 @@ from balance import (
     boss_enraged,
     boss_hp,
     boss_pattern_sequence,
+    boss_profile,
     boss_score,
     enemy_fire_chance,
     enemy_hp,
@@ -223,9 +224,13 @@ class EnemyBullet(pygame.sprite.Sprite):
         "homing": "bullet_homing.png",
         "split": "bullet_split.png",
         "accelerate": "bullet_enemy.png",
+        "mine": "bullet_mine.png",
+        "bounce": "bullet_bounce.png",
+        "curve": "bullet_curve.png",
+        "laser": "bullet_laser_warn.png",
     }
 
-    def __init__(self, pos, vx=0.0, vy=4.5, effect="straight"):
+    def __init__(self, pos, vx=0.0, vy=4.5, effect="straight", turn=1):
         super().__init__()
         self.effect = effect if effect in self._ASSETS else "straight"
         self.image = load_sprite(self._ASSETS[self.effect])
@@ -235,11 +240,32 @@ class EnemyBullet(pygame.sprite.Sprite):
         self.x = float(self.rect.x)
         self.y = float(self.rect.y)
         self.age = 0
+        self.turn = turn
         self.split_at = 50 if self.effect == "split" else 0
         self.split_done = False
+        self.bounces = 0
+        self.laser_warn_frames = 45
+        self.laser_active_frames = 18
+        self.laser_active_image = load_sprite("bullet_laser.png") if self.effect == "laser" else None
+
+    def is_dangerous(self):
+        if self.effect == "laser":
+            return self.laser_warn_frames <= self.age < (
+                self.laser_warn_frames + self.laser_active_frames)
+        return True
 
     def update(self, target_pos=None, bullets=None):
         self.age += 1
+        if self.effect == "laser":
+            if self.age == self.laser_warn_frames:
+                center = self.rect.center
+                self.image = self.laser_active_image
+                self.rect = self.image.get_rect(center=center)
+                self.x = float(self.rect.x)
+                self.y = float(self.rect.y)
+            if self.age >= self.laser_warn_frames + self.laser_active_frames:
+                self.kill()
+            return
         if self.effect == "wave":
             length = math.hypot(self.vx, self.vy) or 1.0
             perp_x, perp_y = -self.vy / length, self.vx / length
@@ -281,6 +307,47 @@ class EnemyBullet(pygame.sprite.Sprite):
                 return
             self.x += self.vx
             self.y += self.vy
+        elif self.effect == "mine":
+            if self.age == 60:
+                self.vx = 0.0
+                self.vy = 0.0
+            if self.age >= 90 and not self.split_done:
+                self.split_done = True
+                if bullets is not None:
+                    for i in range(8):
+                        angle = math.tau * i / 8
+                        bullets.add(EnemyBullet(
+                            self.rect.center,
+                            vx=math.sin(angle) * 2.8,
+                            vy=math.cos(angle) * 2.8,
+                        ))
+                self.kill()
+                return
+            self.x += self.vx
+            self.y += self.vy
+        elif self.effect == "bounce":
+            self.x += self.vx
+            self.y += self.vy
+            self.rect.x = int(self.x)
+            self.rect.y = int(self.y)
+            if (self.rect.left <= 0 and self.vx < 0) or (
+                    self.rect.right >= SCREEN_W and self.vx > 0):
+                self.vx = -self.vx
+                self.bounces += 1
+                if self.rect.left <= 0 and self.vx > 0:
+                    self.x = 0.0
+                elif self.rect.right >= SCREEN_W and self.vx < 0:
+                    self.x = float(SCREEN_W - self.rect.width)
+                if self.bounces >= 4:
+                    self.kill()
+                    return
+        elif self.effect == "curve":
+            angle = math.atan2(self.vy, self.vx) + self.turn * 0.012
+            speed = math.hypot(self.vx, self.vy)
+            self.vx = math.cos(angle) * speed
+            self.vy = math.sin(angle) * speed
+            self.x += self.vx
+            self.y += self.vy
         else:
             self.x += self.vx
             self.y += self.vy
@@ -301,6 +368,10 @@ class Enemy(pygame.sprite.Sprite):
         "darter": "enemy_darter.png",
         "gunner": "enemy_gunner.png",
         "splitter": "enemy_splitter.png",
+        "bomber": "enemy_bomber.png",
+        "orbiter": "enemy_orbiter.png",
+        "carrier": "enemy_carrier.png",
+        "bouncer": "enemy_bouncer.png",
     }
 
     def __init__(self, kind, x, y, stage=1, path=None):
@@ -323,6 +394,11 @@ class Enemy(pygame.sprite.Sprite):
         self.hover_y = float(random.randint(120, 230))
         self.hover_center = float(min(max(x, 80), SCREEN_W - 80))
         self.hover_phase = random.uniform(0, math.tau)
+        self.orbit_cx = float(min(max(x, 110), SCREEN_W - 110))
+        self.orbit_cy = float(random.randint(195, 225))
+        self.orbit_radius = 75.0
+        self.orbit_angle = -math.pi / 2
+        self.orbit_active = False
         self.normal_image = self._build_image(kind, white=False)
         self.flash_image = self._build_image(kind, white=True)
         self.image = self.normal_image
@@ -356,6 +432,14 @@ class Enemy(pygame.sprite.Sprite):
                 -math.sin(self.age * 0.035 + self.hover_phase) * 3.15,
                 math.cos(self.age * 0.07) * 0.56,
             )
+        if self.path == "orbit":
+            if not self.orbit_active:
+                return 0.0, self.speed
+            omega = self.speed / self.orbit_radius
+            return (
+                -math.sin(self.orbit_angle) * omega * self.orbit_radius,
+                math.cos(self.orbit_angle) * omega * self.orbit_radius,
+            )
         return 0.0, self.speed
 
     def _fire(self, bullets, target_pos=None):
@@ -371,6 +455,16 @@ class Enemy(pygame.sprite.Sprite):
             bullets.add(EnemyBullet((bx, by), vx=dx / length * speed, vy=dy / length * speed))
         elif self.fire_pattern == "split":
             bullets.add(EnemyBullet((bx, by), vx=0.0, vy=2.6, effect="split"))
+        elif self.fire_pattern == "mine":
+            bullets.add(EnemyBullet((bx, by), vx=0.0, vy=1.8, effect="mine"))
+        elif self.fire_pattern == "ring":
+            for i in range(8):
+                angle = math.tau * i / 8
+                bullets.add(EnemyBullet(
+                    (bx, by), vx=math.sin(angle) * 2.8, vy=math.cos(angle) * 2.8))
+        elif self.fire_pattern == "bounce":
+            for vx in (-1.2, 1.2):
+                bullets.add(EnemyBullet((bx, by), vx=vx, vy=3.2, effect="bounce"))
         else:
             bullets.add(EnemyBullet((bx, by), vx=0.0, vy=4.5))
 
@@ -405,6 +499,18 @@ class Enemy(pygame.sprite.Sprite):
                 self.x = self.hover_center + math.sin(self.age * 0.035 + self.hover_phase) * 90
                 self.x = max(50, min(SCREEN_W - 50, self.x))
                 self.y = self.hover_y + math.sin(self.age * 0.07) * 8
+        elif self.path == "orbit":
+            if not self.orbit_active:
+                self.y += self.speed
+                if self.y >= self.orbit_cy - self.orbit_radius:
+                    self.orbit_active = True
+                    self.orbit_angle = -math.pi / 2
+                    self.x = self.orbit_cx + math.cos(self.orbit_angle) * self.orbit_radius
+                    self.y = self.orbit_cy + math.sin(self.orbit_angle) * self.orbit_radius
+            else:
+                self.orbit_angle += self.speed / self.orbit_radius
+                self.x = self.orbit_cx + math.cos(self.orbit_angle) * self.orbit_radius
+                self.y = self.orbit_cy + math.sin(self.orbit_angle) * self.orbit_radius
 
         self.rect.center = (int(self.x), int(self.y))
 
@@ -418,21 +524,21 @@ class Enemy(pygame.sprite.Sprite):
 
 
 class Boss(pygame.sprite.Sprite):
-    """每关末尾的 BOSS：扇形弹幕与瞄准弹交替发射。"""
-
-    SIZE = (132, 147)
-    TARGET_Y = 175.0
+    """每关末尾的 BOSS：按关卡与狂暴阶段轮换多种弹幕技能。"""
 
     def __init__(self, stage):
         super().__init__()
         self.stage = stage
+        self.profile = boss_profile(stage)
+        self.size = self.profile["size"]
+        self.target_y = self.profile["target_y"]
         self.max_hp = boss_hp(stage)
         self.hp = self.max_hp
         self.score = boss_score(stage)
         self.normal_image = self._build_image(white=False)
         self.flash_image = self._build_image(white=True)
         self.image = self.normal_image
-        self.rect = self.image.get_rect(center=(SCREEN_W // 2, -self.SIZE[1] // 2 - 10))
+        self.rect = self.image.get_rect(center=(SCREEN_W // 2, -self.size[1] // 2 - 10))
         self.x = float(self.rect.centerx)
         self.y = float(self.rect.centery)
         self.age = 0
@@ -442,14 +548,14 @@ class Boss(pygame.sprite.Sprite):
         self.entered = False
         self.enrage_announced = False
         self.spiral_angle = 0.0
+        self.trapezoid_step = 0
 
     @property
     def enraged(self):
         return boss_enraged(self.hp, self.max_hp)
 
-    @classmethod
-    def _build_image(cls, white):
-        image = load_sprite("boss.png")
+    def _build_image(self, white):
+        image = load_sprite(self.profile["asset"])
         return white_silhouette(image) if white else image
 
     def hit(self, damage):
@@ -524,6 +630,47 @@ class Boss(pygame.sprite.Sprite):
             bullets.add(EnemyBullet(
                 (bx, by), vx=math.sin(rad) * 2.0, vy=math.cos(rad) * 2.0, effect="accelerate"))
 
+    def _bounce(self, bullets):
+        bx, by = self.rect.midbottom
+        for angle in (-28, -14, 0, 14, 28):
+            rad = math.radians(angle)
+            bullets.add(EnemyBullet(
+                (bx, by), vx=math.sin(rad) * 3.2, vy=math.cos(rad) * 3.2, effect="bounce"))
+
+    def _mine(self, bullets, target_pos):
+        bx, by = self.rect.midbottom
+        if target_pos is None:
+            base = 0.0
+        else:
+            base = math.atan2(target_pos[0] - bx, target_pos[1] - by)
+        for delta in (-0.3, 0.3):
+            angle = base + delta
+            bullets.add(EnemyBullet(
+                (bx, by), vx=math.sin(angle) * 1.8, vy=math.cos(angle) * 1.8, effect="mine"))
+
+    def _curve(self, bullets):
+        bx, by = self.rect.midbottom
+        for deg, turn in ((-60, 1), (-40, 1), (40, -1), (60, -1)):
+            rad = math.radians(deg)
+            bullets.add(EnemyBullet(
+                (bx, by), vx=math.sin(rad) * 2.8, vy=math.cos(rad) * 2.8,
+                effect="curve", turn=turn))
+
+    def _trapezoid(self, bullets):
+        bx, by = self.rect.midbottom
+        count = 1 + 2 * self.trapezoid_step
+        for i in range(count):
+            offset = (i - (count - 1) / 2) * 0.16
+            bullets.add(EnemyBullet(
+                (bx, by), vx=math.sin(offset) * 3.4, vy=math.cos(offset) * 3.4))
+        self.trapezoid_step = (self.trapezoid_step + 1) % 4
+
+    def _laser(self, bullets, target_pos):
+        tx = target_pos[0] if target_pos is not None else SCREEN_W / 2
+        tx = max(24, min(SCREEN_W - 24, tx))
+        bullets.add(EnemyBullet(
+            (tx, self.rect.bottom + 280), vx=0.0, vy=0.0, effect="laser"))
+
     def _summon(self, enemies):
         if enemies is None or len(enemies) >= 4:
             return
@@ -548,6 +695,16 @@ class Boss(pygame.sprite.Sprite):
             self._spiral(bullets)
         elif name == "rush":
             self._rush(bullets)
+        elif name == "bounce":
+            self._bounce(bullets)
+        elif name == "mine":
+            self._mine(bullets, target_pos)
+        elif name == "curve":
+            self._curve(bullets)
+        elif name == "trapezoid":
+            self._trapezoid(bullets)
+        elif name == "laser":
+            self._laser(bullets, target_pos)
         elif name == "summon":
             self._summon(enemies)
 
@@ -559,12 +716,12 @@ class Boss(pygame.sprite.Sprite):
 
         if not self.entered:
             self.y += 1.6
-            if self.y >= self.TARGET_Y:
-                self.y = self.TARGET_Y
+            if self.y >= self.target_y:
+                self.y = self.target_y
                 self.entered = True
         else:
-            self.x = SCREEN_W / 2 + math.sin(self.age * 0.018) * 130
-            self.y = self.TARGET_Y + math.sin(self.age * 0.04) * 14
+            self.x = SCREEN_W / 2 + math.sin(self.age * self.profile["sway_speed"]) * self.profile["sway_amp"]
+            self.y = self.target_y + math.sin(self.age * 0.04) * self.profile["bob"]
         self.rect.center = (int(self.x), int(self.y))
 
         if not self.entered or bullets is None:

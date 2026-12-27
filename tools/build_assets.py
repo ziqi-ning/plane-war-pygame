@@ -107,7 +107,17 @@ def build_ships():
     save(resize(load("enemy/lv1_to_5/base/Torpedo_assets/Torpedo_frame_1.png"), (56, 22)), "enemy_gunner.png")
     frigate = load("enemy/lv1_to_5/base/Frigate_assets/Frigate_frame_1.png")
     save(hue_shift(frigate, 0.42), "enemy_splitter.png")
-    save(resize(load("enemy/lv6_to_10/base/Dreadnought_assets/Dreadnought_frame_1.png"), (132, 147)), "boss.png")
+    save(resize(load("enemy/lv6_to_10/base/Bomber_assets/Bomber_frame_1.png"), (42, 39)), "enemy_bomber.png")
+    save(resize(load("enemy/lv11_to_15/base/Support_assets/Support_frame_1.png"), (38, 40)), "enemy_orbiter.png")
+    save(resize(load("enemy/lv6_to_10/base/Battlecruiser_assets/Battlecruiser_frame_1.png"), (56, 77)), "enemy_carrier.png")
+    save(resize(load("enemy/lv11_to_15/base/Frigate_assets/Frigate_frame_1.png"), (46, 36)), "enemy_bouncer.png")
+
+    save(resize(load("enemy/lv1_to_5/base/Battlecruiser_assets/Battlecruiser_frame_1.png"), (108, 132)),
+         "boss_battlecruiser.png")
+    save(resize(load("enemy/lv6_to_10/base/Dreadnought_assets/Dreadnought_frame_1.png"), (102, 147)),
+         "boss_dreadnought.png")
+    save(resize(load("enemy/lv11_to_15/base/Dreadnought_assets/Dreadnought_frame_1.png"), (144, 194)),
+         "boss_overlord.png")
 
     support = load("enemy/lv1_to_5/base/Support_assets/Support_frame_1.png")
     save(hue_shift(support, 0.55), "drone.png")
@@ -130,6 +140,23 @@ def build_powerups():
     save(pad(energy_icon()), "powerup_energy.png")
 
 
+def laser_icon(active):
+    width = 26 if active else 10
+    height = 560
+    img = Image.new("RGBA", (width, height), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img)
+    c = width // 2
+    if active:
+        d.rectangle([0, 0, width - 1, height - 1], fill=(255, 50, 70, 255))
+        d.rectangle([3, 0, width - 4, height - 1], fill=(255, 140, 110, 255))
+        d.rectangle([c - 3, 0, c + 2, height - 1], fill=(255, 250, 230, 255))
+    else:
+        d.rectangle([0, 0, width - 1, height - 1], fill=(255, 70, 70, 120))
+        for y in range(0, height, 24):
+            d.rectangle([0, y, width - 1, min(height - 1, y + 11)], fill=(255, 90, 90, 210))
+    return img
+
+
 def build_projectiles():
     zapper = load("player/bullets/zapper_assets/zapper_frame_1.png")
     save(zapper, "bullet_player.png")
@@ -138,6 +165,11 @@ def build_projectiles():
     save(orb_icon(14, (6, 36, 50), (40, 180, 200), (150, 245, 255)), "bullet_wave.png")
     save(orb_icon(14, (50, 10, 10), (220, 60, 40), (255, 180, 120)), "bullet_homing.png")
     save(orb_icon(22, (30, 6, 40), (160, 40, 200), (230, 150, 255)), "bullet_split.png")
+    save(orb_icon(22, (40, 24, 4), (210, 120, 30), (255, 220, 120)), "bullet_mine.png")
+    save(orb_icon(14, (10, 40, 14), (70, 190, 70), (190, 255, 150)), "bullet_bounce.png")
+    save(orb_icon(14, (42, 34, 4), (200, 170, 30), (255, 240, 150)), "bullet_curve.png")
+    save(laser_icon(False), "bullet_laser_warn.png")
+    save(laser_icon(True), "bullet_laser.png")
 
 
 if __name__ == "__main__":

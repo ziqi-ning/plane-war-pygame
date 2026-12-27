@@ -78,6 +78,16 @@ SOFTWARE.
 - 许可：AGPL-3.0
 - 借鉴点：仅借鉴思路，未使用其源码。敌机编队形式（V 字、横排、斜线、钳形、横穿）、道具摇摆运动、暂停与状态机设计、BOSS 多弹幕模式、追踪无人机（本项目实现为限时僚机）。
 
+## 其他玩法参考项目（仅借鉴思路）
+
+以下项目仅用于参考弹幕、BOSS 与敌机设计思路，未复制代码或素材：
+
+- [mattgriffi/bullet-hell-shooter](https://github.com/mattgriffi/bullet-hell-shooter)（未声明许可）：多阶段 BOSS、螺旋/爆炸/追踪/环形弹幕。
+- [PneuC/Keiki](https://github.com/PneuC/Keiki)（未声明许可）：梯形渐宽弹幕、旋转连发、激光预警。
+- [horstjens/stargame](https://github.com/horstjens/stargame)（GPL-3.0）：墙壁反弹子弹、多种 BOSS、激光与护盾。
+- [mynameis7/Pyvious](https://github.com/mynameis7/Pyvious)（未声明许可）：敌机路径与编队模式。
+- [vvendigo/Depths-of-Mars](https://github.com/vvendigo/Depths-of-Mars)（未声明许可）：垂直卷轴关卡节奏与敌人配置。
+
 ## Junieson/PlaneGame
 
 - 仓库：https://github.com/Junieson/PlaneGame

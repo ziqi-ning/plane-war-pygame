@@ -334,6 +334,10 @@ class PlaneWar:
         self.score += en.score
         self.energy = min(ENERGY["max"], self.energy + ENERGY["kill_gain"].get(en.kind, 0))
         self.boom(en.rect.centerx, en.rect.centery, ORANGE, 8 + en.score // 15)
+        if en.kind == "carrier":
+            for dx in (-28, 28):
+                sx = max(30, min(W - 30, en.rect.centerx + dx))
+                self.enemies.add(Enemy("darter", sx, en.rect.centery, self.stage, "zigzag"))
         self.kills_since_drop += 1
         if (self.kills_since_drop >= DROP_PITY_KILLS
                 or random.random() < power_drop_chance(en.kind, self.stage)):
@@ -423,15 +427,37 @@ class PlaneWar:
             self.to_start()
             self.selected_stage = 1
 
-    def auto_decision(self):
+    def auto_bounds(self):
         p = self.player
-        bounds = (
+        return (
             p.rect.width // 2 + 8,
             76,
             W - p.rect.width // 2 - 8,
             H - 30 - p.rect.height // 2,
         )
-        bullets = [(b.rect.centerx, b.rect.centery, b.vx, b.vy) for b in self.enemy_bullets]
+
+    def auto_decision(self):
+        p = self.player
+        bounds = self.auto_bounds()
+        bullets = []
+        for b in self.enemy_bullets:
+            cx, cy = b.rect.centerx, b.rect.centery
+            if b.effect == "laser":
+                y = max(b.rect.top, 0)
+                bottom = min(b.rect.bottom, H)
+                while y <= bottom:
+                    bullets.append((cx, y, 0.0, 0.0))
+                    y += 44
+            else:
+                bullets.append((cx, cy, b.vx, b.vy))
+                if b.effect == "bounce":
+                    bullets.append((cx, cy, -b.vx, b.vy))
+                elif b.effect == "homing":
+                    dx = p.rect.centerx - cx
+                    dy = p.rect.centery - cy
+                    dist = math.hypot(dx, dy) or 1.0
+                    speed = math.hypot(b.vx, b.vy)
+                    bullets.append((cx, cy, dx / dist * speed, dy / dist * speed))
         enemies = []
         for en in self.enemies:
             vx, vy = en.velocity()
@@ -467,6 +493,11 @@ class PlaneWar:
                 dy /= length
             p.rect.x += round(dx * p.speed)
             p.rect.y += round(dy * p.speed)
+            left, top, right, bottom = self.auto_bounds()
+            p.rect.center = (
+                max(left, min(right, p.rect.centerx)),
+                max(top, min(bottom, p.rect.centery)),
+            )
             firing = decision.fire
             if decision.bomb and self.energy >= ENERGY["max"]:
                 self.use_bomb()
@@ -563,6 +594,8 @@ class PlaneWar:
                     return
 
         for b in list(self.enemy_bullets):
+            if not b.is_dangerous():
+                continue
             if p.hitbox.colliderect(b.rect):
                 b.kill()
                 self.boom(b.rect.centerx, b.rect.centery, PURPLE, 8)

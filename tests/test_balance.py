@@ -82,7 +82,7 @@ def test_every_formation_layout_is_spawnable(name, stage):
     for spot in layout:
         assert spot["kind"] in B.ENEMY_SPECS
         assert spot["path"] in (
-            "straight", "sine", "sweep_left", "sweep_right", "zigzag", "hover", "dive")
+            "straight", "sine", "sweep_left", "sweep_right", "zigzag", "hover", "dive", "orbit")
         assert isinstance(spot["x"], (int, float))
         assert isinstance(spot["y"], (int, float))
 
@@ -104,7 +104,7 @@ def test_choose_formation_and_powerup_use_valid_weights():
 
 
 def test_new_enemy_kinds_and_boss_patterns_defined():
-    for kind in ("darter", "gunner", "splitter"):
+    for kind in ("darter", "gunner", "splitter", "bomber", "orbiter", "carrier", "bouncer"):
         assert kind in B.ENEMY_SPECS
         assert kind in B.ENERGY["kill_gain"]
         spec = B.ENEMY_SPECS[kind]
@@ -113,14 +113,28 @@ def test_new_enemy_kinds_and_boss_patterns_defined():
     assert B.enemy_hp("gunner", 5) > B.enemy_hp("gunner", 1)
     assert B.enemy_score("splitter", 5) == 160
 
-    assert B.boss_pattern_sequence(1, False) == ("fan", "aimed", "wave")
+    assert "trapezoid" in B.boss_pattern_sequence(1, False)
     assert "summon" in B.boss_pattern_sequence(5, True)
     assert "rush" in B.boss_pattern_sequence(5, False)
+    for skill in ("wave", "homing", "split", "spiral", "bounce", "mine", "curve", "laser", "trapezoid"):
+        assert any(skill in B.boss_pattern_sequence(stage, enraged)
+                   for stage in range(1, B.TOTAL_STAGES + 1)
+                   for enraged in (False, True))
     for stage in range(1, B.TOTAL_STAGES + 1):
         assert B.boss_pattern_sequence(stage)
         assert B.boss_pattern_sequence(stage, True)
         for name in B.FORMATION_TABLE[stage]:
             assert name in B.ALL_FORMATIONS
+
+
+def test_boss_profiles_and_stage_assets():
+    assert B.boss_profile(1)["asset"] == "boss_battlecruiser.png"
+    assert B.boss_profile(2)["asset"] == "boss_battlecruiser.png"
+    assert B.boss_profile(3)["asset"] == "boss_dreadnought.png"
+    assert B.boss_profile(4)["asset"] == "boss_dreadnought.png"
+    assert B.boss_profile(5)["asset"] == "boss_overlord.png"
+    assert len({B.boss_profile(s)["size"] for s in range(1, 6)}) == 3
+    assert B.boss_profile(5)["target_y"] > B.boss_profile(1)["target_y"]
 
 
 def test_new_formations_use_expected_kinds():
@@ -131,6 +145,15 @@ def test_new_formations_use_expected_kinds():
     assert all(spot["path"] == "hover" for spot in gunners if spot["kind"] == "gunner")
     splitters = B.formation_layout("splitters", 1, rng=random.Random(1))
     assert sum(1 for spot in splitters if spot["kind"] == "splitter") == 2
+    bombers = B.formation_layout("bombers", 1, rng=random.Random(1))
+    assert sum(1 for spot in bombers if spot["kind"] == "bomber") == 2
+    orbiters = B.formation_layout("orbiters", 1, rng=random.Random(1))
+    assert sum(1 for spot in orbiters if spot["kind"] == "orbiter") == 2
+    assert all(spot["path"] == "orbit" for spot in orbiters if spot["kind"] == "orbiter")
+    carriers = B.formation_layout("carriers", 1, rng=random.Random(1))
+    assert sum(1 for spot in carriers if spot["kind"] == "carrier") == 1
+    bouncers = B.formation_layout("bouncers", 1, rng=random.Random(1))
+    assert sum(1 for spot in bouncers if spot["kind"] == "bouncer") == 2
 
 
 def test_sweep_formations_start_off_screen_and_cover_center():
