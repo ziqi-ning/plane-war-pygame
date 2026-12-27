@@ -363,6 +363,7 @@ class PlaneWar:
         self.unlocked = unlocked_after_clear(self.unlocked, self.stage)
         self.save_progress()
         self.enemy_bullets.empty()
+        self.enemies.empty()
         self.state = self.VICTORY if self.stage >= TOTAL_STAGES else self.STAGE_CLEAR
         self.auto_timer = 45 if self.auto_play else 0
 
@@ -513,7 +514,7 @@ class PlaneWar:
             self.spawn_boss()
 
         for en in list(self.enemies):
-            en.update(self.enemy_bullets)
+            en.update(self.enemy_bullets, p.rect.center)
 
         targets = [en.rect.center for en in self.enemies]
         if self.boss is not None:
@@ -522,10 +523,11 @@ class PlaneWar:
             drone.update(p, targets, self.bullets)
 
         self.bullets.update()
-        self.enemy_bullets.update()
+        for bullet in list(self.enemy_bullets):
+            bullet.update(p.rect.center, self.enemy_bullets)
         self.powers.update()
         if self.boss is not None:
-            self.boss.update(self.enemy_bullets, p.rect.center)
+            self.boss.update(self.enemy_bullets, p.rect.center, self.enemies)
             if self.boss.enraged and not self.boss_enrage_announced:
                 self.boss_enrage_announced = True
                 self.banner = self.t("BOSS 狂暴！", "BOSS ENRAGED!")

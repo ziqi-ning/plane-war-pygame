@@ -76,15 +76,18 @@ def energy_icon():
     return resize(out, (36, 36))
 
 
-def enemy_bullet_icon():
-    size = 14
+def orb_icon(size, outer, mid, light):
     img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
-    c = 7
-    d.ellipse([c - 7, c - 7, c + 6, c + 6], fill=(34, 8, 50, 255))
-    d.ellipse([c - 5, c - 5, c + 4, c + 4], fill=(196, 54, 208, 255))
-    d.ellipse([c - 3, c - 3, c + 2, c + 2], fill=(255, 150, 232, 255))
-    d.ellipse([c - 1, c - 1, c, c], fill=(255, 255, 255, 255))
+    c = size // 2
+    r1 = size // 2 - 1
+    r2 = max(1, int(size * 0.34))
+    r3 = max(1, int(size * 0.2))
+    r4 = max(1, int(size * 0.1))
+    d.ellipse([c - r1, c - r1, c + r1 - 1, c + r1 - 1], fill=outer + (255,))
+    d.ellipse([c - r2, c - r2, c + r2 - 1, c + r2 - 1], fill=mid + (255,))
+    d.ellipse([c - r3, c - r3, c + r3 - 1, c + r3 - 1], fill=light + (255,))
+    d.ellipse([c - r4, c - r4, c + r4 - 1, c + r4 - 1], fill=(255, 255, 255, 255))
     return img
 
 
@@ -100,6 +103,10 @@ def build_ships():
     save(resize(load("enemy/lv1_to_5/base/Scout_assets/Scout_frame_1.png"), (33, 36)), "enemy_small.png")
     save(resize(load("enemy/lv1_to_5/base/Frigate_assets/Frigate_frame_1.png"), (36, 39)), "enemy_mid.png")
     save(resize(load("enemy/lv1_to_5/base/Support_assets/Support_frame_1.png"), (56, 56)), "enemy_big.png")
+    save(resize(load("enemy/lv11_to_15/base/Bomber_assets/Bomber_frame_1.png"), (39, 31)), "enemy_darter.png")
+    save(resize(load("enemy/lv1_to_5/base/Torpedo_assets/Torpedo_frame_1.png"), (56, 22)), "enemy_gunner.png")
+    frigate = load("enemy/lv1_to_5/base/Frigate_assets/Frigate_frame_1.png")
+    save(hue_shift(frigate, 0.42), "enemy_splitter.png")
     save(resize(load("enemy/lv6_to_10/base/Dreadnought_assets/Dreadnought_frame_1.png"), (132, 147)), "boss.png")
 
     support = load("enemy/lv1_to_5/base/Support_assets/Support_frame_1.png")
@@ -127,7 +134,10 @@ def build_projectiles():
     zapper = load("player/bullets/zapper_assets/zapper_frame_1.png")
     save(zapper, "bullet_player.png")
     save(hue_shift(zapper, -0.35), "bullet_drone.png")
-    save(enemy_bullet_icon(), "bullet_enemy.png")
+    save(orb_icon(14, (34, 8, 50), (196, 54, 208), (255, 150, 232)), "bullet_enemy.png")
+    save(orb_icon(14, (6, 36, 50), (40, 180, 200), (150, 245, 255)), "bullet_wave.png")
+    save(orb_icon(14, (50, 10, 10), (220, 60, 40), (255, 180, 120)), "bullet_homing.png")
+    save(orb_icon(22, (30, 6, 40), (160, 40, 200), (230, 150, 255)), "bullet_split.png")
 
 
 if __name__ == "__main__":

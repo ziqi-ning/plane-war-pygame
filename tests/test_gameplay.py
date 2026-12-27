@@ -107,6 +107,120 @@ def test_enemy_fires_into_group():
     assert len(bullets) == 3
 
 
+def test_new_enemy_paths_behave_differently():
+    zigzag = Enemy("darter", 200, -40, stage=1, path="zigzag")
+    base_x = zigzag.x
+    for _ in range(20):
+        zigzag.update()
+    assert zigzag.y > -40
+    assert zigzag.x != base_x
+
+    hover = Enemy("gunner", 200, -40, stage=1, path="hover")
+    hover.hover_y = 100
+    for _ in range(120):
+        hover.update()
+    assert abs(hover.y - hover.hover_y) < 30
+    assert hover.x != hover.base_x
+
+    dive = Enemy("darter", 200, -40, stage=1, path="dive")
+    speed_before = dive.speed
+    for _ in range(20):
+        dive.update()
+    assert dive.speed > speed_before
+
+
+def test_enemy_fire_patterns_aimed_and_split():
+    gunner = Enemy("gunner", 200, 200, stage=1, path="hover")
+    gunner.fire_chance = 1.0
+    gunner.y = 100
+    gunner.hover_y = 100
+    bullets = pygame.sprite.Group()
+    gunner.update(bullets, target_pos=(100, 400))
+    assert len(bullets) == 1
+    shot = next(iter(bullets))
+    assert shot.vx < 0 and shot.vy > 0
+
+    splitter = Enemy("splitter", 200, 200, stage=1, path="sine")
+    splitter.fire_chance = 1.0
+    split_bullets = pygame.sprite.Group()
+    splitter.update(split_bullets, target_pos=(240, 600))
+    assert len(split_bullets) == 1
+    assert next(iter(split_bullets)).effect == "split"
+
+
+def test_enemy_bullet_effects():
+    wave = EnemyBullet((100, 100), vx=0.0, vy=4.0, effect="wave")
+    for _ in range(4):
+        wave.update()
+    assert wave.y > 100
+    assert abs(wave.x - 100) > 1
+
+    homing = EnemyBullet((100, 100), vx=0.0, vy=3.0, effect="homing")
+    for _ in range(20):
+        homing.update(target_pos=(300, 100))
+    assert homing.vx > 0.5
+
+    accelerate = EnemyBullet((100, 100), vx=0.0, vy=3.0, effect="accelerate")
+    for _ in range(20):
+        accelerate.update()
+    assert accelerate.vy > 3.5
+
+    group = pygame.sprite.Group()
+    split = EnemyBullet((100, 100), vx=0.0, vy=3.0, effect="split")
+    split.split_at = 5
+    group.add(split)
+    for _ in range(5):
+        split.update(None, group)
+    assert not split.alive()
+    assert len(group) == 3
+    assert all(bullet.effect == "straight" for bullet in group)
+
+
+def test_boss_uses_all_pattern_types():
+    boss = Boss(5)
+    boss.entered = True
+    boss.y = boss.TARGET_Y
+    boss.rect.center = (int(boss.x), int(boss.y))
+    expected_counts = {
+        "fan": 5, "aimed": 3, "ring": 10, "wave": 5,
+        "homing": 3, "split": 2, "spiral": 5, "rush": 5,
+    }
+    for name, count in expected_counts.items():
+        bullets = pygame.sprite.Group()
+        boss.use_pattern(name, bullets, target_pos=(240, 600))
+        assert len(bullets) == count
+        if name == "wave":
+            assert all(b.effect == "wave" for b in bullets)
+        if name == "homing":
+            assert all(b.effect == "homing" for b in bullets)
+        if name == "split":
+            assert all(b.effect == "split" for b in bullets)
+        if name == "rush":
+            assert all(b.effect == "accelerate" for b in bullets)
+
+    enemies = pygame.sprite.Group()
+    boss.use_pattern("summon", pygame.sprite.Group(), (240, 600), enemies)
+    assert len(enemies) == 2
+    assert all(en.kind == "darter" for en in enemies)
+
+
+def test_boss_enraged_final_stage_summon_pattern():
+    random.seed(4)
+    boss = Boss(5)
+    boss.entered = True
+    boss.y = boss.TARGET_Y
+    boss.rect.center = (int(boss.x), int(boss.y))
+    boss.hp = boss.max_hp // 2
+    sequence = B.boss_pattern_sequence(5, enraged=True)
+    boss.attacks_fired = sequence.index("summon")
+    boss.attack_timer = 1
+    bullets = pygame.sprite.Group()
+    enemies = pygame.sprite.Group()
+    boss.update(bullets, target_pos=(240, 600), enemies=enemies)
+    assert len(enemies) == 2
+    assert all(en.kind == "darter" for en in enemies)
+
+
 def test_powerball_moves_down_for_every_kind():
     for kind in B.POWERUPS:
         ball = PowerBall(kind, (240, 100))
@@ -144,6 +258,9 @@ def test_asset_files_exist_with_expected_sizes():
         "enemy_small.png": (33, 36),
         "enemy_mid.png": (36, 39),
         "enemy_big.png": (56, 56),
+        "enemy_darter.png": (39, 31),
+        "enemy_gunner.png": (56, 22),
+        "enemy_splitter.png": (36, 39),
         "boss.png": (132, 147),
         "drone.png": (28, 28),
         "powerup_heal.png": (36, 36),
@@ -154,6 +271,9 @@ def test_asset_files_exist_with_expected_sizes():
         "bullet_player.png": (6, 32),
         "bullet_drone.png": (6, 32),
         "bullet_enemy.png": (14, 14),
+        "bullet_wave.png": (14, 14),
+        "bullet_homing.png": (14, 14),
+        "bullet_split.png": (22, 22),
     }
     for name, size in expected.items():
         assert load_sprite(name).get_size() == size

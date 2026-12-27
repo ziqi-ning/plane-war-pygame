@@ -21,6 +21,7 @@ from balance import (
     boss_attack_interval,
     boss_enraged,
     boss_hp,
+    boss_pattern_sequence,
     boss_score,
     enemy_fire_chance,
     enemy_hp,
@@ -216,18 +217,73 @@ class Bullet(pygame.sprite.Sprite):
 
 
 class EnemyBullet(pygame.sprite.Sprite):
-    def __init__(self, pos, vx=0.0, vy=4.5):
+    _ASSETS = {
+        "straight": "bullet_enemy.png",
+        "wave": "bullet_wave.png",
+        "homing": "bullet_homing.png",
+        "split": "bullet_split.png",
+        "accelerate": "bullet_enemy.png",
+    }
+
+    def __init__(self, pos, vx=0.0, vy=4.5, effect="straight"):
         super().__init__()
-        self.image = load_sprite("bullet_enemy.png")
+        self.effect = effect if effect in self._ASSETS else "straight"
+        self.image = load_sprite(self._ASSETS[self.effect])
         self.rect = self.image.get_rect(center=pos)
         self.vx = vx
         self.vy = vy
         self.x = float(self.rect.x)
         self.y = float(self.rect.y)
+        self.age = 0
+        self.split_at = 50 if self.effect == "split" else 0
+        self.split_done = False
 
-    def update(self):
-        self.x += self.vx
-        self.y += self.vy
+    def update(self, target_pos=None, bullets=None):
+        self.age += 1
+        if self.effect == "wave":
+            length = math.hypot(self.vx, self.vy) or 1.0
+            perp_x, perp_y = -self.vy / length, self.vx / length
+            wobble = math.cos(self.age * 0.22) * 1.9
+            self.x += self.vx + perp_x * wobble
+            self.y += self.vy + perp_y * wobble
+        elif self.effect == "homing":
+            if target_pos is not None and self.age <= 180:
+                tx, ty = target_pos
+                desired = math.atan2(ty - self.y, tx - self.x)
+                current = math.atan2(self.vy, self.vx)
+                delta = (desired - current + math.pi) % math.tau - math.pi
+                turn = max(-0.028, min(0.028, delta))
+                angle = current + turn
+                speed = math.hypot(self.vx, self.vy)
+                self.vx = math.cos(angle) * speed
+                self.vy = math.sin(angle) * speed
+            self.x += self.vx
+            self.y += self.vy
+        elif self.effect == "accelerate":
+            self.vx *= 1.012
+            self.vy *= 1.012
+            self.x += self.vx
+            self.y += self.vy
+        elif self.effect == "split":
+            if self.age >= self.split_at and not self.split_done:
+                self.split_done = True
+                if bullets is not None:
+                    speed = math.hypot(self.vx, self.vy) or 3.0
+                    base = math.atan2(self.vy, self.vx)
+                    for delta in (-0.45, 0.0, 0.45):
+                        angle = base + delta
+                        bullets.add(EnemyBullet(
+                            self.rect.center,
+                            vx=math.cos(angle) * speed,
+                            vy=math.sin(angle) * speed,
+                        ))
+                self.kill()
+                return
+            self.x += self.vx
+            self.y += self.vy
+        else:
+            self.x += self.vx
+            self.y += self.vy
         self.rect.x = int(self.x)
         self.rect.y = int(self.y)
         if (self.rect.top > SCREEN_H + 20 or self.rect.bottom < -20
@@ -242,6 +298,9 @@ class Enemy(pygame.sprite.Sprite):
         "small": "enemy_small.png",
         "mid": "enemy_mid.png",
         "big": "enemy_big.png",
+        "darter": "enemy_darter.png",
+        "gunner": "enemy_gunner.png",
+        "splitter": "enemy_splitter.png",
     }
 
     def __init__(self, kind, x, y, stage=1, path=None):
@@ -250,6 +309,7 @@ class Enemy(pygame.sprite.Sprite):
         self.kind = kind
         self.stage = stage
         self.path = path or spec["pattern"]
+        self.fire_pattern = spec.get("fire_pattern")
         self.speed = enemy_speed(kind, stage)
         self.max_hp = enemy_hp(kind, stage)
         self.hp = self.max_hp
@@ -260,6 +320,9 @@ class Enemy(pygame.sprite.Sprite):
         self.x = float(x)
         self.y = float(y)
         self.base_x = float(x)
+        self.hover_y = float(random.randint(120, 230))
+        self.hover_center = float(min(max(x, 80), SCREEN_W - 80))
+        self.hover_phase = random.uniform(0, math.tau)
         self.normal_image = self._build_image(kind, white=False)
         self.flash_image = self._build_image(kind, white=True)
         self.image = self.normal_image
@@ -284,16 +347,34 @@ class Enemy(pygame.sprite.Sprite):
             return self.speed * 1.9, self.speed * 0.25
         if self.path == "sweep_left":
             return -self.speed * 1.9, self.speed * 0.25
+        if self.path == "zigzag":
+            return math.cos(self.age * 0.16) * 10.24, self.speed * 0.9
+        if self.path == "hover":
+            if self.y < self.hover_y:
+                return 0.0, self.speed
+            return (
+                -math.sin(self.age * 0.035 + self.hover_phase) * 3.15,
+                math.cos(self.age * 0.07) * 0.56,
+            )
         return 0.0, self.speed
 
-    def _fire(self, bullets):
-        if self.kind == "big":
+    def _fire(self, bullets, target_pos=None):
+        bx, by = self.rect.midbottom
+        if self.fire_pattern == "spread":
             for vx in (-1.4, 0.0, 1.4):
-                bullets.add(EnemyBullet(self.rect.midbottom, vx=vx, vy=4.0))
+                bullets.add(EnemyBullet((bx, by), vx=vx, vy=4.0))
+        elif self.fire_pattern == "aimed" and target_pos is not None:
+            dx = target_pos[0] - bx
+            dy = target_pos[1] - by
+            length = math.hypot(dx, dy) or 1.0
+            speed = 4.0
+            bullets.add(EnemyBullet((bx, by), vx=dx / length * speed, vy=dy / length * speed))
+        elif self.fire_pattern == "split":
+            bullets.add(EnemyBullet((bx, by), vx=0.0, vy=2.6, effect="split"))
         else:
-            bullets.add(EnemyBullet(self.rect.midbottom, vx=0.0, vy=4.5))
+            bullets.add(EnemyBullet((bx, by), vx=0.0, vy=4.5))
 
-    def update(self, bullets=None):
+    def update(self, bullets=None, target_pos=None):
         self.age += 1
         if self.flash > 0:
             self.flash -= 1
@@ -310,13 +391,27 @@ class Enemy(pygame.sprite.Sprite):
         elif self.path == "sweep_left":
             self.x -= self.speed * 1.9
             self.y += self.speed * 0.25
+        elif self.path == "zigzag":
+            self.y += self.speed * 0.9
+            self.x = self.base_x + math.sin(self.age * 0.16) * 64
+            self.x = max(30, min(SCREEN_W - 30, self.x))
+        elif self.path == "dive":
+            self.y += self.speed
+            self.speed = min(self.speed + 0.06, 13.0)
+        elif self.path == "hover":
+            if self.y < self.hover_y:
+                self.y += self.speed
+            else:
+                self.x = self.hover_center + math.sin(self.age * 0.035 + self.hover_phase) * 90
+                self.x = max(50, min(SCREEN_W - 50, self.x))
+                self.y = self.hover_y + math.sin(self.age * 0.07) * 8
 
         self.rect.center = (int(self.x), int(self.y))
 
         on_screen = 0 < self.x < SCREEN_W and 0 < self.y < SCREEN_H - 90
         if self.fire_chance and bullets is not None and on_screen:
             if random.random() < self.fire_chance:
-                self._fire(bullets)
+                self._fire(bullets, target_pos)
 
         if self.y > SCREEN_H + 70 or self.x < -90 or self.x > SCREEN_W + 90:
             self.kill()
@@ -346,6 +441,7 @@ class Boss(pygame.sprite.Sprite):
         self.attacks_fired = 0
         self.entered = False
         self.enrage_announced = False
+        self.spiral_angle = 0.0
 
     @property
     def enraged(self):
@@ -384,7 +480,78 @@ class Boss(pygame.sprite.Sprite):
             angle = -math.radians(80) + math.radians(160) * i / (count - 1)
             bullets.add(EnemyBullet((bx, by), vx=math.sin(angle) * 3.6, vy=math.cos(angle) * 3.6))
 
-    def update(self, bullets, target_pos=None):
+    def _wave(self, bullets):
+        bx, by = self.rect.midbottom
+        for angle in (-28, -14, 0, 14, 28):
+            rad = math.radians(angle)
+            bullets.add(EnemyBullet(
+                (bx, by), vx=math.sin(rad) * 3.8, vy=math.cos(rad) * 3.8, effect="wave"))
+
+    def _homing(self, bullets, target_pos):
+        bx, by = self.rect.midbottom
+        if target_pos is None:
+            base = 0.0
+        else:
+            base = math.atan2(target_pos[0] - bx, target_pos[1] - by)
+        for delta in (-0.35, 0.0, 0.35):
+            angle = base + delta
+            bullets.add(EnemyBullet(
+                (bx, by), vx=math.sin(angle) * 2.7, vy=math.cos(angle) * 2.7, effect="homing"))
+
+    def _split(self, bullets, target_pos):
+        bx, by = self.rect.midbottom
+        if target_pos is None:
+            base = 0.0
+        else:
+            base = math.atan2(target_pos[0] - bx, target_pos[1] - by)
+        for delta in (-0.25, 0.25):
+            angle = base + delta
+            bullets.add(EnemyBullet(
+                (bx, by), vx=math.sin(angle) * 2.7, vy=math.cos(angle) * 2.7, effect="split"))
+
+    def _spiral(self, bullets):
+        bx, by = self.rect.midbottom
+        sweep = math.sin(self.spiral_angle) * 1.15
+        for i in range(5):
+            angle = sweep + (i - 2) * 0.16
+            bullets.add(EnemyBullet((bx, by), vx=math.sin(angle) * 3.5, vy=math.cos(angle) * 3.5))
+        self.spiral_angle += 0.5
+
+    def _rush(self, bullets):
+        bx, by = self.rect.midbottom
+        for angle in (-32, -16, 0, 16, 32):
+            rad = math.radians(angle)
+            bullets.add(EnemyBullet(
+                (bx, by), vx=math.sin(rad) * 2.0, vy=math.cos(rad) * 2.0, effect="accelerate"))
+
+    def _summon(self, enemies):
+        if enemies is None or len(enemies) >= 4:
+            return
+        for offset in (-70, 70):
+            sx = max(40, min(SCREEN_W - 40, self.rect.centerx + offset))
+            enemies.add(Enemy("darter", sx, self.rect.centery, self.stage, "zigzag"))
+
+    def use_pattern(self, name, bullets, target_pos=None, enemies=None):
+        if name == "fan":
+            self._fan(bullets)
+        elif name == "aimed":
+            self._aimed(bullets, target_pos)
+        elif name == "ring":
+            self._ring(bullets)
+        elif name == "wave":
+            self._wave(bullets)
+        elif name == "homing":
+            self._homing(bullets, target_pos)
+        elif name == "split":
+            self._split(bullets, target_pos)
+        elif name == "spiral":
+            self._spiral(bullets)
+        elif name == "rush":
+            self._rush(bullets)
+        elif name == "summon":
+            self._summon(enemies)
+
+    def update(self, bullets, target_pos=None, enemies=None):
         self.age += 1
         if self.flash > 0:
             self.flash -= 1
@@ -407,26 +574,14 @@ class Boss(pygame.sprite.Sprite):
             self.attack_timer = 1
         self.attack_timer -= 1
         if self.attack_timer <= 0:
-            if self.enraged:
-                pattern = self.attacks_fired % 3
-                if pattern == 0:
-                    self._fan(bullets)
-                elif pattern == 1:
-                    self._aimed(bullets, target_pos)
-                else:
-                    self._ring(bullets)
-                interval = boss_attack_interval(self.stage, enraged=True)
-                jitter = random.randint(-8, 8)
-                minimum = BOSS["enrage_attack_min"] - 8
-            else:
-                if self.attacks_fired % 2 == 0:
-                    self._fan(bullets)
-                else:
-                    self._aimed(bullets, target_pos)
-                interval = boss_attack_interval(self.stage)
-                jitter = random.randint(-6, 6)
-                minimum = STAGE_SCALING["boss_attack_min"] - 6
+            sequence = boss_pattern_sequence(self.stage, enraged=self.enraged)
+            pattern = sequence[self.attacks_fired % len(sequence)]
+            self.use_pattern(pattern, bullets, target_pos, enemies)
             self.attacks_fired += 1
+            interval = boss_attack_interval(self.stage, enraged=self.enraged)
+            jitter = random.randint(-8, 8) if self.enraged else random.randint(-6, 6)
+            minimum = (BOSS["enrage_attack_min"] - 8) if self.enraged else (
+                STAGE_SCALING["boss_attack_min"] - 6)
             self.attack_timer = max(minimum, interval + jitter)
 
 

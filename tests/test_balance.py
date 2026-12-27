@@ -14,7 +14,7 @@ def test_stage_numbers_scale_monotonically():
         assert hps[-1] > hps[0]
         assert scores[-1] > scores[0]
 
-    assert [B.boss_hp(stage) for stage in range(1, 6)] == [70, 125, 180, 235, 290]
+    assert [B.boss_hp(stage) for stage in range(1, 6)] == [70, 115, 160, 205, 250]
     assert [B.boss_score(stage) for stage in range(1, 6)] == [500, 750, 1000, 1250, 1500]
     assert [B.wave_count(stage) for stage in range(1, 6)] == [4, 5, 6, 7, 8]
 
@@ -81,7 +81,8 @@ def test_every_formation_layout_is_spawnable(name, stage):
     assert len(layout) >= 3
     for spot in layout:
         assert spot["kind"] in B.ENEMY_SPECS
-        assert spot["path"] in ("straight", "sine", "sweep_left", "sweep_right")
+        assert spot["path"] in (
+            "straight", "sine", "sweep_left", "sweep_right", "zigzag", "hover", "dive")
         assert isinstance(spot["x"], (int, float))
         assert isinstance(spot["y"], (int, float))
 
@@ -100,6 +101,36 @@ def test_choose_formation_and_powerup_use_valid_weights():
             assert B.choose_formation(stage, rng) in B.FORMATION_TABLE[stage]
     kinds = {B.roll_powerup(rng) for _ in range(200)}
     assert kinds == set(B.POWERUPS)
+
+
+def test_new_enemy_kinds_and_boss_patterns_defined():
+    for kind in ("darter", "gunner", "splitter"):
+        assert kind in B.ENEMY_SPECS
+        assert kind in B.ENERGY["kill_gain"]
+        spec = B.ENEMY_SPECS[kind]
+        for key in ("size", "speed", "hp", "score", "fire", "drop", "pattern", "fire_pattern"):
+            assert key in spec
+    assert B.enemy_hp("gunner", 5) > B.enemy_hp("gunner", 1)
+    assert B.enemy_score("splitter", 5) == 160
+
+    assert B.boss_pattern_sequence(1, False) == ("fan", "aimed", "wave")
+    assert "summon" in B.boss_pattern_sequence(5, True)
+    assert "rush" in B.boss_pattern_sequence(5, False)
+    for stage in range(1, B.TOTAL_STAGES + 1):
+        assert B.boss_pattern_sequence(stage)
+        assert B.boss_pattern_sequence(stage, True)
+        for name in B.FORMATION_TABLE[stage]:
+            assert name in B.ALL_FORMATIONS
+
+
+def test_new_formations_use_expected_kinds():
+    darters = B.formation_layout("darters", 1, rng=random.Random(1))
+    assert {spot["kind"] for spot in darters} == {"darter"}
+    gunners = B.formation_layout("gunners", 1, rng=random.Random(1))
+    assert {spot["kind"] for spot in gunners} == {"gunner", "small"}
+    assert all(spot["path"] == "hover" for spot in gunners if spot["kind"] == "gunner")
+    splitters = B.formation_layout("splitters", 1, rng=random.Random(1))
+    assert sum(1 for spot in splitters if spot["kind"] == "splitter") == 2
 
 
 def test_sweep_formations_start_off_screen_and_cover_center():

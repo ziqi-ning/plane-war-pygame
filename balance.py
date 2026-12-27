@@ -48,7 +48,10 @@ FIRE = {
 ENERGY = {
     "max": 100,
     "pickup_gain": 25,
-    "kill_gain": {"small": 3, "mid": 6, "big": 12, "boss": 0},
+    "kill_gain": {
+        "small": 3, "mid": 6, "big": 12,
+        "darter": 4, "gunner": 9, "splitter": 9, "boss": 0,
+    },
     "bomb_boss_damage": 25,
 }
 
@@ -72,6 +75,7 @@ ENEMY_SPECS = {
         "fire": 0.0,
         "drop": 0.06,
         "pattern": "straight",
+        "fire_pattern": None,
         "color": PALETTE["red"],
     },
     "mid": {
@@ -82,6 +86,7 @@ ENEMY_SPECS = {
         "fire": 0.0035,
         "drop": 0.15,
         "pattern": "sine",
+        "fire_pattern": "single",
         "color": (235, 90, 60),
     },
     "big": {
@@ -92,7 +97,41 @@ ENEMY_SPECS = {
         "fire": 0.006,
         "drop": 0.35,
         "pattern": "straight",
+        "fire_pattern": "spread",
         "color": (190, 30, 60),
+    },
+    "darter": {
+        "size": (39, 31),
+        "speed": (4.6, 6.2),
+        "hp": 1,
+        "score": 40,
+        "fire": 0.0,
+        "drop": 0.05,
+        "pattern": "zigzag",
+        "fire_pattern": None,
+        "color": (210, 130, 255),
+    },
+    "gunner": {
+        "size": (56, 22),
+        "speed": (2.4, 3.0),
+        "hp": 4,
+        "score": 90,
+        "fire": 0.008,
+        "drop": 0.20,
+        "pattern": "hover",
+        "fire_pattern": "aimed",
+        "color": (255, 120, 90),
+    },
+    "splitter": {
+        "size": (36, 39),
+        "speed": (2.8, 3.6),
+        "hp": 5,
+        "score": 100,
+        "fire": 0.005,
+        "drop": 0.22,
+        "pattern": "sine",
+        "fire_pattern": "split",
+        "color": (90, 210, 160),
     },
 }
 
@@ -106,9 +145,26 @@ POWERUPS = {
 
 BOSS = {
     "enrage_ratio": 0.5,
-    "enrage_interval_factor": 0.65,
+    "enrage_interval_factor": 0.8,
     "enrage_ring_count": 10,
-    "enrage_attack_min": 34,
+    "enrage_attack_min": 46,
+}
+
+BOSS_PATTERNS = {
+    "normal": {
+        1: ("fan", "aimed", "wave"),
+        2: ("fan", "aimed", "wave", "rush"),
+        3: ("fan", "aimed", "split", "rush"),
+        4: ("fan", "aimed", "spiral", "wave", "rush"),
+        5: ("fan", "aimed", "spiral", "split", "homing", "rush"),
+    },
+    "enraged": {
+        1: ("fan", "aimed", "ring"),
+        2: ("fan", "aimed", "ring", "homing", "rush"),
+        3: ("fan", "aimed", "ring", "split", "rush"),
+        4: ("fan", "aimed", "spiral", "ring", "homing", "rush"),
+        5: ("fan", "aimed", "spiral", "ring", "homing", "summon", "rush"),
+    },
 }
 
 TOTAL_STAGES = 5
@@ -124,24 +180,36 @@ STAGE_SCALING = {
     "wave_interval_min": 170,
     "wave_interval_per_stage": -22,
     "boss_hp_base": 70,
-    "boss_hp_per_stage": 55,
+    "boss_hp_per_stage": 45,
     "boss_score_base": 500,
     "boss_score_per_stage": 250,
     "boss_attack_base": 96,
-    "boss_attack_per_stage": -9,
-    "boss_attack_min": 52,
+    "boss_attack_per_stage": -7,
+    "boss_attack_min": 56,
     "stage_clear_bonus_base": 200,
 }
 
 FORMATION_TABLE = {
-    1: {"line": 4, "diagonal": 3, "v": 3},
-    2: {"line": 2, "diagonal": 2, "v": 3, "cluster": 2, "sweep": 1},
-    3: {"line": 2, "diagonal": 2, "v": 2, "cluster": 3, "sweep": 2, "pincer": 1},
-    4: {"v": 3, "cluster": 3, "sweep": 2, "pincer": 2, "diagonal": 1},
-    5: {"v": 3, "cluster": 4, "sweep": 2, "pincer": 3},
+    1: {"line": 3, "diagonal": 3, "v": 2, "darters": 2},
+    2: {"line": 2, "diagonal": 2, "v": 2, "cluster": 2, "sweep": 1, "darters": 2, "gunners": 2},
+    3: {
+        "line": 1, "diagonal": 1, "v": 2, "cluster": 2, "sweep": 1, "pincer": 1,
+        "darters": 2, "gunners": 2, "splitters": 2,
+    },
+    4: {
+        "v": 2, "cluster": 3, "sweep": 2, "pincer": 2,
+        "darters": 2, "gunners": 2, "splitters": 2, "diagonal": 1,
+    },
+    5: {
+        "v": 2, "cluster": 3, "sweep": 2, "pincer": 2,
+        "darters": 2, "gunners": 3, "splitters": 3,
+    },
 }
 
-ALL_FORMATIONS = ("line", "diagonal", "v", "cluster", "sweep", "pincer")
+ALL_FORMATIONS = (
+    "line", "diagonal", "v", "cluster", "sweep", "pincer",
+    "darters", "gunners", "splitters",
+)
 
 
 def clamp_stage(stage):
@@ -198,6 +266,11 @@ def boss_attack_interval(stage, enraged=False):
     if enraged:
         interval = max(BOSS["enrage_attack_min"], round(interval * BOSS["enrage_interval_factor"]))
     return interval
+
+
+def boss_pattern_sequence(stage, enraged=False):
+    table = BOSS_PATTERNS["enraged" if enraged else "normal"]
+    return table[clamp_stage(stage)]
 
 
 def wave_count(stage):
@@ -294,6 +367,32 @@ def formation_layout(name, stage, rng=random):
                     "y": y,
                     "path": "sweep_right" if direction == 1 else "sweep_left",
                 })
+
+    elif name == "darters":
+        for i in range(6):
+            layout.append({
+                "kind": "darter",
+                "x": _clamp_x(64 + i * 70),
+                "y": -36 - (i % 2) * 44,
+                "path": "zigzag",
+            })
+
+    elif name == "gunners":
+        center = rng.randint(170, SCREEN_W - 170)
+        for i, dx in enumerate((-90, 90)):
+            layout.append({
+                "kind": "gunner",
+                "x": _clamp_x(center + dx),
+                "y": -40 - i * 40,
+                "path": "hover",
+            })
+        layout.append({"kind": "small", "x": center, "y": -90, "path": "straight"})
+
+    elif name == "splitters":
+        center = rng.randint(120, SCREEN_W - 120)
+        layout.append({"kind": "splitter", "x": _clamp_x(center - 48), "y": -40, "path": "sine"})
+        layout.append({"kind": "splitter", "x": _clamp_x(center + 48), "y": -80, "path": "sine"})
+        layout.append({"kind": "small", "x": _clamp_x(center), "y": -110, "path": "straight"})
 
     else:
         return formation_layout("line", stage, rng)
