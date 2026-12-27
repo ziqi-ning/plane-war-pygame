@@ -23,6 +23,7 @@ import pygame
 
 import balance as B
 from balance import (
+    DRONE,
     ENERGY,
     FIRE,
     PLAYER,
@@ -38,7 +39,7 @@ from balance import (
 )
 from entities import (
     BLACK, BLUE, CYAN, GREEN, GREY, LIGHT_BLUE, ORANGE, PURPLE, RED, WHITE, YELLOW,
-    Boss, Bullet, Enemy, Particle, Player, PowerBall, Star,
+    Boss, Bullet, Drone, Enemy, Particle, Player, PowerBall, Star,
 )
 from save_manager import load_state, save_state
 
@@ -94,6 +95,7 @@ class PlaneWar:
         data = load_state(self.save_path)
         self.high = data["high_score"]
         self.unlocked = data["highest_unlocked_stage"]
+        self.control_mode = data["control_mode"]
         self.selected_stage = self.unlocked
 
         self.stars = [Star() for _ in range(70)]
@@ -124,6 +126,7 @@ class PlaneWar:
         save_state({
             "high_score": self.high,
             "highest_unlocked_stage": self.unlocked,
+            "control_mode": self.control_mode,
         }, self.save_path)
 
     def update_high(self):
@@ -144,6 +147,7 @@ class PlaneWar:
         self.score = 0
         self.energy = 0
         self.player = Player()
+        self.drones = pygame.sprite.Group()
         self.clear_field()
         self.waves_left = 0
         self.wave_timer = 0
@@ -174,6 +178,7 @@ class PlaneWar:
 
     def to_start(self):
         self.clear_field()
+        self.drones.empty()
         self.waves_left = 0
         self.wave_timer = 0
         self.banner = ""
@@ -228,6 +233,10 @@ class PlaneWar:
 
             elif e.key == pygame.K_q and self.state == self.PLAY:
                 self.use_bomb()
+
+            elif e.key == pygame.K_m and self.state == self.START:
+                self.control_mode = 1 - self.control_mode
+                self.save_progress()
 
             elif self.state == self.START and e.key in (
                     pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
@@ -291,6 +300,14 @@ class PlaneWar:
         self.enemy_bullets.empty()
         self.state = self.VICTORY if self.stage >= TOTAL_STAGES else self.STAGE_CLEAR
 
+    def add_drone(self):
+        if len(self.drones) >= DRONE["max_count"]:
+            for drone in self.drones:
+                drone.life = max(drone.life, DRONE["life_frames"])
+            return
+        used_sides = {drone.side for drone in self.drones}
+        self.drones.add(Drone(-1 if -1 not in used_sides else 1))
+
     def collect_power(self, ball):
         p = self.player
         if ball.kind == "energy":
@@ -302,6 +319,9 @@ class PlaneWar:
         elif ball.kind == "power":
             p.add_power()
             color = ORANGE
+        elif ball.kind == "drone":
+            self.add_drone()
+            color = LIGHT_BLUE
         else:
             p.shield = PLAYER["shield_frames"]
             color = CYAN
@@ -325,16 +345,19 @@ class PlaneWar:
         focused = keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]
         self.focused = focused
 
-        speed = p.speed * (PLAYER["focus_factor"] if focused else 1.0)
-        dx = (1 if (keys[pygame.K_RIGHT] or keys[pygame.K_d]) else 0) - (
-            1 if (keys[pygame.K_LEFT] or keys[pygame.K_a]) else 0)
-        dy = (1 if (keys[pygame.K_DOWN] or keys[pygame.K_s]) else 0) - (
-            1 if (keys[pygame.K_UP] or keys[pygame.K_w]) else 0)
-        if dx and dy:
-            dx *= 0.7071
-            dy *= 0.7071
-        p.rect.x += round(dx * speed)
-        p.rect.y += round(dy * speed)
+        if self.control_mode == 1:
+            p.rect.center = pygame.mouse.get_pos()
+        else:
+            speed = p.speed * (PLAYER["focus_factor"] if focused else 1.0)
+            dx = (1 if (keys[pygame.K_RIGHT] or keys[pygame.K_d]) else 0) - (
+                1 if (keys[pygame.K_LEFT] or keys[pygame.K_a]) else 0)
+            dy = (1 if (keys[pygame.K_DOWN] or keys[pygame.K_s]) else 0) - (
+                1 if (keys[pygame.K_UP] or keys[pygame.K_w]) else 0)
+            if dx and dy:
+                dx *= 0.7071
+                dy *= 0.7071
+            p.rect.x += round(dx * speed)
+            p.rect.y += round(dy * speed)
         p.rect.clamp_ip(self.screen.get_rect())
         p.update()
 
@@ -359,6 +382,13 @@ class PlaneWar:
 
         for en in list(self.enemies):
             en.update(self.enemy_bullets)
+
+        targets = [en.rect.center for en in self.enemies]
+        if self.boss is not None:
+            targets.append(self.boss.rect.center)
+        for drone in list(self.drones):
+            drone.update(p, targets, self.bullets)
+
         self.bullets.update()
         self.enemy_bullets.update()
         self.powers.update()
@@ -413,6 +443,11 @@ class PlaneWar:
         self.powers.draw(self.screen)
         if self.boss is not None:
             self.screen.blit(self.boss.image, self.boss.rect)
+            if self.boss.enraged:
+                pygame.draw.rect(self.screen, (255, 190, 40),
+                                 self.boss.rect.inflate(10, 10), 2, border_radius=12)
+        for drone in self.drones:
+            drone.draw(self.screen)
         p.draw(self.screen, self.focused)
 
         self.text(self.screen, self.t(f"得分：{self.score}", f"Score: {self.score}"),
@@ -433,7 +468,8 @@ class PlaneWar:
             pygame.draw.rect(self.screen, (40, 46, 66), bar, border_radius=6)
             if ratio > 0:
                 fill_w = max(4, int((bar.width - 4) * ratio))
-                pygame.draw.rect(self.screen, (230, 70, 90),
+                bar_color = (255, 190, 40) if self.boss.enraged else (230, 70, 90)
+                pygame.draw.rect(self.screen, bar_color,
                                  (bar.x + 2, bar.y + 2, fill_w, bar.height - 4), border_radius=4)
             pygame.draw.rect(self.screen, GREY, bar, 1, border_radius=6)
 
@@ -471,10 +507,12 @@ class PlaneWar:
         pygame.draw.polygon(self.screen, WHITE, plane_pts, 2)
         self.text(self.screen, self.t("飞机大战", "PLANE WAR"), 48, BLUE, (W // 2, 112), anchor="center")
 
+        mode_label = self.t("鼠标", "Mouse") if self.control_mode == 1 else self.t("键盘", "Keyboard")
         controls = [
             self.t("方向键 / WASD 移动    Shift 低速精准", "Arrows/WASD move    Shift focus"),
             self.t("空格 开火    Q 清屏大招", "Space fire    Q bomb"),
-            self.t("P / Esc 暂停    左右键 选关", "P/Esc pause    Left/Right select stage"),
+            self.t(f"P / Esc 暂停  左右键 选关  M 操作：{mode_label}",
+                   f"P/Esc pause  ←→ stage  M control: {mode_label}"),
         ]
         y = 168
         for line in controls:
@@ -499,11 +537,12 @@ class PlaneWar:
         if (pygame.time.get_ticks() // 480) % 2 == 0:
             self.text(self.screen, self.t("按 回车 开始游戏", "Press ENTER to start"),
                       26, WHITE, (W // 2, 486), anchor="center")
-        self.text(self.screen, self.t("道具：绿十字回血  黄闪电充能  橙箭头升火力  蓝盾无敌",
-                                      "Items: heal / energy / power / shield"), 14, (90, 100, 125),
+        self.text(self.screen, self.t("道具：绿十字回血  黄闪电充能  橙箭头升火力",
+                                      "Items: heal / energy / power"), 14, (90, 100, 125),
                   (W // 2, 536), anchor="center")
-        self.text(self.screen, self.t("每关末尾 BOSS，共 5 关", "5 stages, boss at the end of each"),
-                  14, (90, 100, 125), (W // 2, 560), anchor="center")
+        self.text(self.screen, self.t("蓝盾无敌  蓝翼僚机；每关末尾 BOSS，共 5 关",
+                                      "shield / drone; 5 stages, boss at the end"), 14, (90, 100, 125),
+                  (W // 2, 560), anchor="center")
         self.text(self.screen, self.t("Esc 退出", "ESC to quit"), 16, GREY, (W // 2, 606), anchor="center")
 
     def draw(self):

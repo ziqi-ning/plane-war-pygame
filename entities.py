@@ -7,6 +7,8 @@ import random
 import pygame
 
 from balance import (
+    BOSS,
+    DRONE,
     ENEMY_SPECS,
     FIRE,
     PALETTE,
@@ -16,6 +18,7 @@ from balance import (
     SCREEN_W,
     STAGE_SCALING,
     boss_attack_interval,
+    boss_enraged,
     boss_hp,
     boss_score,
     enemy_fire_chance,
@@ -157,10 +160,10 @@ class Player(pygame.sprite.Sprite):
 
 
 class Bullet(pygame.sprite.Sprite):
-    def __init__(self, pos, vx=0.0, vy=-10.0):
+    def __init__(self, pos, vx=0.0, vy=-10.0, color=None):
         super().__init__()
         self.image = pygame.Surface((6, 16), pygame.SRCALPHA)
-        pygame.draw.rect(self.image, YELLOW, (0, 0, 6, 16), border_radius=3)
+        pygame.draw.rect(self.image, color or YELLOW, (0, 0, 6, 16), border_radius=3)
         pygame.draw.rect(self.image, WHITE, (1, 1, 4, 10))
         self.rect = self.image.get_rect(midbottom=pos)
         self.vx = vx
@@ -173,7 +176,8 @@ class Bullet(pygame.sprite.Sprite):
         self.y += self.vy
         self.rect.x = int(self.x)
         self.rect.y = int(self.y)
-        if self.rect.bottom < 0 or self.rect.right < 0 or self.rect.left > SCREEN_W:
+        if (self.rect.bottom < 0 or self.rect.top > SCREEN_H
+                or self.rect.right < 0 or self.rect.left > SCREEN_W):
             self.kill()
 
 
@@ -301,6 +305,11 @@ class Boss(pygame.sprite.Sprite):
         self.attack_timer = 60
         self.attacks_fired = 0
         self.entered = False
+        self.enrage_announced = False
+
+    @property
+    def enraged(self):
+        return boss_enraged(self.hp, self.max_hp)
 
     @classmethod
     def _build_image(cls, white):
@@ -338,6 +347,13 @@ class Boss(pygame.sprite.Sprite):
             angle = base + delta
             bullets.add(EnemyBullet((bx, by), vx=math.sin(angle) * 4.6, vy=math.cos(angle) * 4.6))
 
+    def _ring(self, bullets):
+        bx, by = self.rect.midbottom
+        count = BOSS["enrage_ring_count"]
+        for i in range(count):
+            angle = -math.radians(80) + math.radians(160) * i / (count - 1)
+            bullets.add(EnemyBullet((bx, by), vx=math.sin(angle) * 3.6, vy=math.cos(angle) * 3.6))
+
     def update(self, bullets, target_pos=None):
         self.age += 1
         if self.flash > 0:
@@ -356,16 +372,32 @@ class Boss(pygame.sprite.Sprite):
 
         if not self.entered or bullets is None:
             return
+        if self.enraged and not self.enrage_announced:
+            self.enrage_announced = True
+            self.attack_timer = 1
         self.attack_timer -= 1
         if self.attack_timer <= 0:
-            if self.attacks_fired % 2 == 0:
-                self._fan(bullets)
+            if self.enraged:
+                pattern = self.attacks_fired % 3
+                if pattern == 0:
+                    self._fan(bullets)
+                elif pattern == 1:
+                    self._aimed(bullets, target_pos)
+                else:
+                    self._ring(bullets)
+                interval = boss_attack_interval(self.stage, enraged=True)
+                jitter = random.randint(-8, 8)
+                minimum = BOSS["enrage_attack_min"] - 8
             else:
-                self._aimed(bullets, target_pos)
+                if self.attacks_fired % 2 == 0:
+                    self._fan(bullets)
+                else:
+                    self._aimed(bullets, target_pos)
+                interval = boss_attack_interval(self.stage)
+                jitter = random.randint(-6, 6)
+                minimum = STAGE_SCALING["boss_attack_min"] - 6
             self.attacks_fired += 1
-            jitter = random.randint(-6, 6)
-            self.attack_timer = max(STAGE_SCALING["boss_attack_min"] - 6,
-                                    boss_attack_interval(self.stage) + jitter)
+            self.attack_timer = max(minimum, interval + jitter)
 
 
 class PowerBall(pygame.sprite.Sprite):
@@ -406,6 +438,10 @@ class PowerBall(pygame.sprite.Sprite):
                 (r + 2, r - 8), (r - 4, r), (r, r),
                 (r - 1, r + 8), (r + 5, r - 1), (r + 1, r - 1),
             ])
+        elif kind == "drone":
+            pygame.draw.polygon(surf, WHITE, [
+                (r, r - 7), (r + 7, r + 5), (r, r + 1), (r - 7, r + 5),
+            ])
         else:
             pygame.draw.circle(surf, WHITE, (r, r), 6, 2)
 
@@ -417,3 +453,65 @@ class PowerBall(pygame.sprite.Sprite):
         self.rect.center = (int(self.x), int(self.y))
         if self.rect.top > SCREEN_H + 24:
             self.kill()
+
+
+class Drone(pygame.sprite.Sprite):
+    """僚机：跟随玩家并自动攻击最近的敌人，限时存在。"""
+
+    def __init__(self, side, life=None):
+        super().__init__()
+        self.side = side
+        self.life = DRONE["life_frames"] if life is None else life
+        self.age = random.randint(0, 60)
+        self.fire_timer = random.randint(0, DRONE["fire_interval"])
+        self.image = self._build_image()
+        self.rect = self.image.get_rect()
+        self.x = None
+        self.y = None
+
+    @staticmethod
+    def _build_image():
+        surf = pygame.Surface((22, 22), pygame.SRCALPHA)
+        pts = [(11, 1), (21, 19), (11, 14), (1, 19)]
+        pygame.draw.polygon(surf, LIGHT_BLUE, pts)
+        pygame.draw.polygon(surf, WHITE, pts, 1)
+        pygame.draw.circle(surf, CYAN, (11, 10), 3)
+        return surf
+
+    def update(self, player, targets, bullets):
+        self.age += 1
+        self.life -= 1
+        if self.life <= 0:
+            self.kill()
+            return
+
+        target_x = player.rect.centerx + self.side * DRONE["follow_offset_x"]
+        target_y = player.rect.centery + DRONE["follow_offset_y"] + math.sin(self.age * 0.09) * 4
+        if self.x is None:
+            self.x, self.y = float(target_x), float(target_y)
+        else:
+            self.x += (target_x - self.x) * 0.18
+            self.y += (target_y - self.y) * 0.18
+        self.rect.center = (int(self.x), int(self.y))
+
+        if self.fire_timer > 0:
+            self.fire_timer -= 1
+        if self.fire_timer == 0:
+            self._fire(targets, bullets)
+            self.fire_timer = DRONE["fire_interval"]
+
+    def _fire(self, targets, bullets):
+        if not targets:
+            bullets.add(Bullet(self.rect.midtop, 0.0, -DRONE["bullet_speed"], color=CYAN))
+            return
+        sx, sy = self.rect.center
+        tx, ty = min(targets, key=lambda p: (p[0] - sx) ** 2 + (p[1] - sy) ** 2)
+        dx, dy = tx - sx, ty - sy
+        length = math.hypot(dx, dy) or 1.0
+        speed = DRONE["bullet_speed"]
+        bullets.add(Bullet(self.rect.midtop, dx / length * speed, dy / length * speed, color=CYAN))
+
+    def draw(self, surf):
+        if self.life < 120 and (self.life // 6) % 2 == 0:
+            return
+        surf.blit(self.image, self.rect)

@@ -4,7 +4,7 @@ import random
 import pygame
 
 import balance as B
-from entities import Boss, Bullet, Enemy, EnemyBullet, Player, PowerBall
+from entities import Boss, Bullet, Drone, Enemy, EnemyBullet, Player, PowerBall
 from plane_war import PlaneWar
 
 
@@ -278,12 +278,90 @@ def test_powerups_apply_effects(tmp_path):
     assert game.player.lives == 4
 
 
+def test_boss_enrage_adds_ring_pattern_and_faster_attacks():
+    random.seed(2)
+    boss = Boss(1)
+    boss.entered = True
+    boss.y = boss.TARGET_Y
+    boss.rect.center = (int(boss.x), int(boss.y))
+    boss.hp = boss.max_hp // 2
+    assert boss.enraged is True
+
+    bullets = pygame.sprite.Group()
+    for _ in range(3):
+        boss.attack_timer = 1
+        boss.update(bullets, (240, 600))
+    assert boss.attacks_fired == 3
+    assert len(bullets) >= 5 + 3 + 10
+    assert boss.attack_timer <= B.boss_attack_interval(1, enraged=True) + 8
+
+
+def test_drone_powerup_spawns_caps_and_expires(tmp_path):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    game.collect_power(PowerBall("drone", (240, 300)))
+    assert len(game.drones) == 1
+    game.collect_power(PowerBall("drone", (240, 300)))
+    assert len(game.drones) == 2
+    assert {drone.side for drone in game.drones} == {-1, 1}
+    game.collect_power(PowerBall("drone", (240, 300)))
+    assert len(game.drones) == 2
+    for drone in game.drones:
+        drone.life = 1
+        drone.update(game.player, [], game.bullets)
+    assert len(game.drones) == 0
+
+
+def test_drone_fires_at_nearest_target_and_follows_player():
+    player = Player()
+    drone = Drone(-1)
+    bullets = pygame.sprite.Group()
+    drone.fire_timer = 0
+    drone.update(player, [(100, 100), (400, 50)], bullets)
+    assert len(bullets) == 1
+    bullet = next(iter(bullets))
+    assert bullet.vx < 0 and bullet.vy < 0
+    assert drone.rect.centerx < player.rect.centerx
+
+    straight = pygame.sprite.Group()
+    drone.fire_timer = 0
+    drone.update(player, [], straight)
+    shot = next(iter(straight))
+    assert shot.vx == 0 and shot.vy < 0
+
+
+def test_mouse_control_toggle_persists(tmp_path):
+    game = make_game(tmp_path)
+    assert game.control_mode == 0
+    post_key(pygame.K_m)
+    game.handle_events()
+    assert game.control_mode == 1
+    saved = json.loads((tmp_path / "save.json").read_text(encoding="utf-8"))
+    assert saved["control_mode"] == 1
+    loaded = PlaneWar(save_path=str(tmp_path / "save.json"))
+    assert loaded.control_mode == 1
+
+
+def test_mouse_mode_follows_cursor(tmp_path, monkeypatch):
+    game = make_game(tmp_path)
+    game.control_mode = 1
+    game.start_run(1)
+    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: (120, 220))
+    game.update_play()
+    assert game.player.rect.center == (120, 220)
+
+
 def test_draw_covers_every_state(tmp_path):
     game = make_game(tmp_path)
     game.draw()
     game.start_run(1)
+    game.collect_power(PowerBall("drone", (240, 300)))
+    game.collect_power(PowerBall("drone", (240, 300)))
+    for drone in game.drones:
+        drone.update(game.player, [], game.bullets)
     game.draw()
     game.spawn_boss()
+    game.boss.hp = game.boss.max_hp // 2
     game.draw()
     game.state = PlaneWar.PAUSE
     game.draw()

@@ -10,6 +10,7 @@ from balance import SAVE_NAME, TOTAL_STAGES
 DEFAULT_STATE = {
     "high_score": 0,
     "highest_unlocked_stage": 1,
+    "control_mode": 0,
 }
 
 
@@ -26,6 +27,12 @@ def _int_or(value, default, minimum):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return default
     return max(minimum, int(value))
+
+
+def _control_mode(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return 0
+    return 1 if int(value) == 1 else 0
 
 
 def load_state(path=None, total_stages=TOTAL_STAGES):
@@ -46,6 +53,7 @@ def load_state(path=None, total_stages=TOTAL_STAGES):
     return {
         "high_score": _int_or(data.get("high_score"), 0, 0),
         "highest_unlocked_stage": min(total_stages, unlocked),
+        "control_mode": _control_mode(data.get("control_mode")),
     }
 
 
@@ -55,6 +63,7 @@ def save_state(state, path=None, total_stages=TOTAL_STAGES):
     payload = {
         "high_score": _int_or(state.get("high_score"), 0, 0),
         "highest_unlocked_stage": min(total_stages, _int_or(state.get("highest_unlocked_stage"), 1, 1)),
+        "control_mode": _control_mode(state.get("control_mode")),
     }
     directory = os.path.dirname(os.path.abspath(path))
     tmp_path = None

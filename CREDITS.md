@@ -6,7 +6,7 @@
 
 - 仓库：https://github.com/LukeTsengTW/pygame_space_shooting_game
 - 许可：MIT
-- 借鉴点：关卡解锁规则、难度倍率、存档默认值合并与原子写入、全局配置集中、测试与 CI 结构。
+- 借鉴点：关卡解锁规则、难度倍率、存档默认值合并与原子写入、全局配置集中、键盘/鼠标控制模式、哨戒炮思路、测试与 CI 结构。
 
 ```text
 MIT License
@@ -66,7 +66,7 @@ SOFTWARE.
 
 - 仓库：https://github.com/g-brrzzn/shootemup-Pygame
 - 许可：AGPL-3.0
-- 借鉴点：仅借鉴思路，未使用其源码。敌机编队形式（V 字、横排、斜线、钳形、横穿）、道具摇摆运动、暂停与状态机设计。
+- 借鉴点：仅借鉴思路，未使用其源码。敌机编队形式（V 字、横排、斜线、钳形、横穿）、道具摇摆运动、暂停与状态机设计、BOSS 多弹幕模式、追踪无人机（本项目实现为限时僚机）。
 
 ## Junieson/PlaneGame
 

@@ -46,6 +46,19 @@ def test_clamp_stage_bounds():
     assert B.enemy_hp("big", 99) == B.enemy_hp("big", B.TOTAL_STAGES)
 
 
+def test_boss_enrage_threshold_and_interval():
+    assert B.boss_enraged(100, 100) is False
+    assert B.boss_enraged(51, 100) is False
+    assert B.boss_enraged(50, 100) is True
+    assert B.boss_enraged(0, 100) is True
+    assert B.boss_enraged(0, 0) is False
+
+    assert B.boss_attack_interval(1, enraged=True) < B.boss_attack_interval(1)
+    assert B.boss_attack_interval(5, enraged=True) < B.boss_attack_interval(5)
+    assert B.boss_attack_interval(5, enraged=True) >= B.BOSS["enrage_attack_min"]
+    assert all(k in B.POWERUPS for k in ("heal", "power", "energy", "shield", "drone"))
+
+
 def test_fire_patterns_match_power_levels():
     for level in range(1, B.FIRE["max_power"] + 1):
         shots = B.FIRE["patterns"][level]

@@ -51,6 +51,15 @@ ENERGY = {
     "bomb_boss_damage": 25,
 }
 
+DRONE = {
+    "life_frames": 1200,
+    "fire_interval": 20,
+    "max_count": 2,
+    "bullet_speed": 9.0,
+    "follow_offset_x": 38,
+    "follow_offset_y": 24,
+}
+
 ENEMY_SPECS = {
     "small": {
         "size": (26, 30),
@@ -85,10 +94,18 @@ ENEMY_SPECS = {
 }
 
 POWERUPS = {
-    "heal": {"color": PALETTE["green"], "weight": 22},
-    "power": {"color": PALETTE["orange"], "weight": 30},
-    "energy": {"color": PALETTE["yellow"], "weight": 30},
-    "shield": {"color": PALETTE["cyan"], "weight": 18},
+    "heal": {"color": PALETTE["green"], "weight": 20},
+    "power": {"color": PALETTE["orange"], "weight": 26},
+    "energy": {"color": PALETTE["yellow"], "weight": 28},
+    "shield": {"color": PALETTE["cyan"], "weight": 16},
+    "drone": {"color": PALETTE["light_blue"], "weight": 10},
+}
+
+BOSS = {
+    "enrage_ratio": 0.5,
+    "enrage_interval_factor": 0.65,
+    "enrage_ring_count": 10,
+    "enrage_attack_min": 34,
 }
 
 TOTAL_STAGES = 5
@@ -166,11 +183,18 @@ def boss_score(stage):
     return STAGE_SCALING["boss_score_base"] + STAGE_SCALING["boss_score_per_stage"] * (clamp_stage(stage) - 1)
 
 
-def boss_attack_interval(stage):
-    return max(
+def boss_enraged(hp, max_hp):
+    return max_hp > 0 and hp / max_hp <= BOSS["enrage_ratio"]
+
+
+def boss_attack_interval(stage, enraged=False):
+    interval = max(
         STAGE_SCALING["boss_attack_min"],
         STAGE_SCALING["boss_attack_base"] + STAGE_SCALING["boss_attack_per_stage"] * (clamp_stage(stage) - 1),
     )
+    if enraged:
+        interval = max(BOSS["enrage_attack_min"], round(interval * BOSS["enrage_interval_factor"]))
+    return interval
 
 
 def wave_count(stage):
