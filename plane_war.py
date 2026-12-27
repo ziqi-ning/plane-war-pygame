@@ -1,0 +1,579 @@
+# -*- coding: utf-8 -*-
+"""
+飞机大战 —— Pygame 实现，几何图形绘制，无需任何图片素材。
+
+运行:
+    pip install -r requirements.txt
+    python plane_war.py
+
+操作:
+    方向键 / W A S D    移动
+    Shift               低速精准移动（显示判定点）
+    空格                射击（可长按连发）
+    Q                   能量满时清屏大招
+    P / Esc             暂停 / 返回
+    回车                开始 / 继续
+    左右键              主菜单选择已解锁关卡
+"""
+
+import os
+import random
+
+import pygame
+
+import balance as B
+from balance import (
+    ENERGY,
+    FIRE,
+    PLAYER,
+    TOTAL_STAGES,
+    choose_formation,
+    formation_layout,
+    power_drop_chance,
+    roll_powerup,
+    stage_clear_bonus,
+    unlocked_after_clear,
+    wave_count,
+    wave_interval,
+)
+from entities import (
+    BLACK, BLUE, CYAN, GREEN, GREY, LIGHT_BLUE, ORANGE, PURPLE, RED, WHITE, YELLOW,
+    Boss, Bullet, Enemy, Particle, Player, PowerBall, Star,
+)
+from save_manager import load_state, save_state
+
+W, H = B.SCREEN_W, B.SCREEN_H
+
+CN_CANDIDATES = [
+    "microsoftyahei", "msyh", "msyhbd", "simhei", "simsun", "dengxian",
+    "notosanscjksc", "notosanscjk", "notosansmonocjksc",
+    "sourcehansanssc", "wenquanyizenhei", "wenquanyimicrohei",
+    "pingfangsc", "hiraginosansgb", "arialunicodems",
+]
+
+CN_FALLBACK_FILES = [
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
+    "/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc",
+    "C:/Windows/Fonts/msyh.ttc",
+    "C:/Windows/Fonts/simhei.ttf",
+    "/System/Library/Fonts/PingFang.ttc",
+]
+
+
+def find_cn_font():
+    """找一个能显示中文的字体，找不到就返回 None（界面自动切英文）。"""
+    for name in CN_CANDIDATES:
+        try:
+            path = pygame.font.match_font(name)
+        except Exception:
+            path = None
+        if path:
+            return path
+    for path in CN_FALLBACK_FILES:
+        if os.path.exists(path):
+            return path
+    return None
+
+
+class PlaneWar:
+    START, PLAY, PAUSE, STAGE_CLEAR, OVER, VICTORY = (
+        "start", "play", "pause", "clear", "over", "victory"
+    )
+
+    def __init__(self, save_path=None):
+        pygame.init()
+        self.screen = pygame.display.set_mode((W, H))
+        pygame.display.set_caption("飞机大战")
+        self.clock = pygame.time.Clock()
+        self.save_path = save_path
+
+        self.cn_font_path = find_cn_font()
+        self.cn = self.cn_font_path is not None
+        self._fonts = {}
+
+        data = load_state(self.save_path)
+        self.high = data["high_score"]
+        self.unlocked = data["highest_unlocked_stage"]
+        self.selected_stage = self.unlocked
+
+        self.stars = [Star() for _ in range(70)]
+        self.particles = []
+        self.state = self.START
+        self.reset_run(1)
+
+    # ------------------------------------------------------------ 工具
+    def font(self, size):
+        if size not in self._fonts:
+            source = self.cn_font_path if self.cn else None
+            self._fonts[size] = pygame.font.Font(source, size)
+        return self._fonts[size]
+
+    def t(self, zh, en):
+        return zh if self.cn else en
+
+    def text(self, surf, s, size, color, pos, anchor="topleft", alpha=255):
+        img = self.font(size).render(s, True, color)
+        if alpha < 255:
+            img.set_alpha(alpha)
+        rect = img.get_rect(**{anchor: pos})
+        surf.blit(img, rect)
+        return rect
+
+    # ------------------------------------------------------------ 存档
+    def save_progress(self):
+        save_state({
+            "high_score": self.high,
+            "highest_unlocked_stage": self.unlocked,
+        }, self.save_path)
+
+    def update_high(self):
+        if self.score > self.high:
+            self.high = self.score
+
+    # ------------------------------------------------------------ 状态
+    def clear_field(self):
+        self.bullets = pygame.sprite.Group()
+        self.enemies = pygame.sprite.Group()
+        self.enemy_bullets = pygame.sprite.Group()
+        self.powers = pygame.sprite.Group()
+        self.boss = None
+        self.boss_spawned = False
+
+    def reset_run(self, stage):
+        self.stage = stage
+        self.score = 0
+        self.energy = 0
+        self.player = Player()
+        self.clear_field()
+        self.waves_left = 0
+        self.wave_timer = 0
+        self.fire_cooldown = 0
+        self.stage_clear_bonus = 0
+        self.banner = ""
+        self.banner_timer = 0
+        self.focused = False
+        self.particles = []
+
+    def begin_stage(self, stage):
+        self.stage = stage
+        self.clear_field()
+        self.waves_left = wave_count(stage)
+        self.wave_timer = 55
+        self.banner = self.t(f"第 {stage} 关", f"STAGE {stage}")
+        self.banner_timer = 110
+        self.focused = False
+
+    def start_run(self, stage):
+        self.reset_run(stage)
+        self.begin_stage(stage)
+        self.state = self.PLAY
+
+    def next_stage(self):
+        self.begin_stage(self.stage + 1)
+        self.state = self.PLAY
+
+    def to_start(self):
+        self.clear_field()
+        self.waves_left = 0
+        self.wave_timer = 0
+        self.banner = ""
+        self.banner_timer = 0
+        self.particles = []
+        self.selected_stage = self.unlocked
+        self.state = self.START
+
+    def pause_to_menu(self):
+        self.update_high()
+        self.save_progress()
+        self.to_start()
+
+    def game_over(self):
+        self.update_high()
+        self.save_progress()
+        self.state = self.OVER
+
+    # ------------------------------------------------------------ 循环
+    def handle_events(self):
+        for e in pygame.event.get():
+            if e.type == pygame.QUIT:
+                return False
+            if e.type != pygame.KEYDOWN:
+                continue
+
+            if e.key == pygame.K_ESCAPE:
+                if self.state == self.PLAY:
+                    self.state = self.PAUSE
+                elif self.state == self.PAUSE:
+                    self.pause_to_menu()
+                elif self.state == self.START:
+                    return False
+                else:
+                    self.to_start()
+
+            elif e.key in (pygame.K_RETURN, pygame.K_KP_ENTER):
+                if self.state == self.START:
+                    self.start_run(self.selected_stage)
+                elif self.state == self.PAUSE:
+                    self.state = self.PLAY
+                elif self.state == self.STAGE_CLEAR:
+                    self.next_stage()
+                elif self.state in (self.OVER, self.VICTORY):
+                    self.to_start()
+
+            elif e.key == pygame.K_p:
+                if self.state == self.PLAY:
+                    self.state = self.PAUSE
+                elif self.state == self.PAUSE:
+                    self.state = self.PLAY
+
+            elif e.key == pygame.K_q and self.state == self.PLAY:
+                self.use_bomb()
+
+            elif self.state == self.START and e.key in (
+                    pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
+                step = -1 if e.key in (pygame.K_LEFT, pygame.K_a) else 1
+                self.selected_stage = max(1, min(self.unlocked, self.selected_stage + step))
+        return True
+
+    def use_bomb(self):
+        if self.energy < ENERGY["max"]:
+            return
+        for en in list(self.enemies):
+            self.on_enemy_killed(en)
+        self.enemies.empty()
+        self.enemy_bullets.empty()
+        if self.boss is not None:
+            if self.boss.hit(ENERGY["bomb_boss_damage"]):
+                self.on_boss_killed()
+        self.energy = 0
+
+    def boom(self, x, y, color, count=14):
+        for _ in range(count):
+            self.particles.append(Particle(x, y, color))
+
+    def spawn_wave(self):
+        name = choose_formation(self.stage)
+        for spot in formation_layout(name, self.stage):
+            self.enemies.add(Enemy(spot["kind"], spot["x"], spot["y"], self.stage, spot["path"]))
+
+    def spawn_boss(self):
+        self.boss_spawned = True
+        self.boss = Boss(self.stage)
+        self.banner = self.t("BOSS 来袭", "BOSS INCOMING")
+        self.banner_timer = 90
+
+    def on_enemy_killed(self, en):
+        self.score += en.score
+        self.energy = min(ENERGY["max"], self.energy + ENERGY["kill_gain"].get(en.kind, 0))
+        self.boom(en.rect.centerx, en.rect.centery, ORANGE, 8 + en.score // 15)
+        if random.random() < power_drop_chance(en.kind, self.stage):
+            self.powers.add(PowerBall(roll_powerup(), en.rect.center))
+
+    def on_boss_killed(self):
+        boss = self.boss
+        if boss is None:
+            return
+        self.score += boss.score
+        self.energy = min(ENERGY["max"], self.energy + 20)
+        self.boom(boss.rect.centerx, boss.rect.centery, ORANGE, 60)
+        self.boom(boss.rect.centerx, boss.rect.centery, RED, 40)
+        self.player.heal()
+        self.player.add_power()
+        self.boss = None
+        self.on_stage_clear()
+
+    def on_stage_clear(self):
+        self.stage_clear_bonus = stage_clear_bonus(self.stage)
+        self.score += self.stage_clear_bonus
+        self.update_high()
+        self.unlocked = unlocked_after_clear(self.unlocked, self.stage)
+        self.save_progress()
+        self.enemy_bullets.empty()
+        self.state = self.VICTORY if self.stage >= TOTAL_STAGES else self.STAGE_CLEAR
+
+    def collect_power(self, ball):
+        p = self.player
+        if ball.kind == "energy":
+            self.energy = min(ENERGY["max"], self.energy + ENERGY["pickup_gain"])
+            color = YELLOW
+        elif ball.kind == "heal":
+            p.heal()
+            color = GREEN
+        elif ball.kind == "power":
+            p.add_power()
+            color = ORANGE
+        else:
+            p.shield = PLAYER["shield_frames"]
+            color = CYAN
+        self.boom(ball.rect.centerx, ball.rect.centery, color, 8)
+
+    def hurt(self):
+        if self.player.apply_damage():
+            self.boom(self.player.rect.centerx, self.player.rect.centery, RED, 12)
+            if self.player.lives <= 0:
+                self.boom(self.player.rect.centerx, self.player.rect.centery, BLUE, 30)
+                self.game_over()
+
+    def update_idle(self):
+        for s in self.stars:
+            s.update()
+        self.particles = [p for p in self.particles if p.update()]
+
+    def update_play(self):
+        p = self.player
+        keys = pygame.key.get_pressed()
+        focused = keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]
+        self.focused = focused
+
+        speed = p.speed * (PLAYER["focus_factor"] if focused else 1.0)
+        dx = (1 if (keys[pygame.K_RIGHT] or keys[pygame.K_d]) else 0) - (
+            1 if (keys[pygame.K_LEFT] or keys[pygame.K_a]) else 0)
+        dy = (1 if (keys[pygame.K_DOWN] or keys[pygame.K_s]) else 0) - (
+            1 if (keys[pygame.K_UP] or keys[pygame.K_w]) else 0)
+        if dx and dy:
+            dx *= 0.7071
+            dy *= 0.7071
+        p.rect.x += round(dx * speed)
+        p.rect.y += round(dy * speed)
+        p.rect.clamp_ip(self.screen.get_rect())
+        p.update()
+
+        if self.fire_cooldown > 0:
+            self.fire_cooldown -= 1
+        if keys[pygame.K_SPACE] and self.fire_cooldown == 0:
+            for vx, vy in FIRE["patterns"][p.firepower]:
+                self.bullets.add(Bullet(p.rect.midtop, vx, vy))
+            self.fire_cooldown = FIRE["cooldown_frames"]
+
+        if self.banner_timer > 0:
+            self.banner_timer -= 1
+
+        if self.waves_left > 0:
+            self.wave_timer -= 1
+            if self.wave_timer <= 0:
+                self.spawn_wave()
+                self.waves_left -= 1
+                self.wave_timer = wave_interval(self.stage)
+        elif not self.boss_spawned and self.boss is None and not self.enemies:
+            self.spawn_boss()
+
+        for en in list(self.enemies):
+            en.update(self.enemy_bullets)
+        self.bullets.update()
+        self.enemy_bullets.update()
+        self.powers.update()
+        if self.boss is not None:
+            self.boss.update(self.enemy_bullets, p.rect.center)
+
+        hits = pygame.sprite.groupcollide(self.enemies, self.bullets, False, True)
+        for en, hit_bullets in hits.items():
+            if en.hp <= 0:
+                continue
+            if en.hit(len(hit_bullets)):
+                self.on_enemy_killed(en)
+                en.kill()
+
+        if self.boss is not None:
+            boss_hits = pygame.sprite.spritecollide(self.boss, self.bullets, True)
+            for _ in boss_hits:
+                if self.boss is None or self.boss.hit(1):
+                    self.on_boss_killed()
+                    break
+            if self.state != self.PLAY:
+                return
+
+        for ball in pygame.sprite.spritecollide(p, self.powers, True):
+            self.collect_power(ball)
+
+        for en in pygame.sprite.spritecollide(p, self.enemies, True):
+            self.boom(en.rect.centerx, en.rect.centery, RED, 18)
+            self.hurt()
+            if self.state != self.PLAY:
+                return
+
+        for b in pygame.sprite.spritecollide(p, self.enemy_bullets, True):
+            self.boom(b.rect.centerx, b.rect.centery, PURPLE, 8)
+            self.hurt()
+            if self.state != self.PLAY:
+                return
+
+        if self.boss is not None and pygame.sprite.collide_rect(p, self.boss):
+            self.hurt()
+            if self.state != self.PLAY:
+                return
+
+        self.particles = [pt for pt in self.particles if pt.update()]
+
+    # ------------------------------------------------------------ 绘制
+    def draw_play(self):
+        p = self.player
+        self.enemies.draw(self.screen)
+        self.bullets.draw(self.screen)
+        self.enemy_bullets.draw(self.screen)
+        self.powers.draw(self.screen)
+        if self.boss is not None:
+            self.screen.blit(self.boss.image, self.boss.rect)
+        p.draw(self.screen, self.focused)
+
+        self.text(self.screen, self.t(f"得分：{self.score}", f"Score: {self.score}"),
+                  22, WHITE, (10, 8))
+        self.text(self.screen, self.t(f"最高：{max(self.high, self.score)}",
+                                      f"Best: {max(self.high, self.score)}"), 17, GREY, (10, 37))
+        self.text(self.screen, self.t(f"第 {self.stage} 关", f"STAGE {self.stage}"),
+                  17, LIGHT_BLUE, (W // 2, 12), anchor="midtop")
+
+        for i in range(p.lives):
+            x = W - 26 - i * 26
+            pygame.draw.polygon(self.screen, RED, [(x, 18), (x - 9, 36), (x + 9, 36)])
+            pygame.draw.polygon(self.screen, WHITE, [(x, 18), (x - 9, 36), (x + 9, 36)], 1)
+
+        if self.boss is not None and self.boss.max_hp > 0:
+            ratio = max(0.0, self.boss.hp / self.boss.max_hp)
+            bar = pygame.Rect(50, 62, W - 100, 12)
+            pygame.draw.rect(self.screen, (40, 46, 66), bar, border_radius=6)
+            if ratio > 0:
+                fill_w = max(4, int((bar.width - 4) * ratio))
+                pygame.draw.rect(self.screen, (230, 70, 90),
+                                 (bar.x + 2, bar.y + 2, fill_w, bar.height - 4), border_radius=4)
+            pygame.draw.rect(self.screen, GREY, bar, 1, border_radius=6)
+
+        pygame.draw.rect(self.screen, (40, 46, 66), (10, H - 30, 180, 16), border_radius=8)
+        fill = int(176 * self.energy / ENERGY["max"])
+        if fill > 0:
+            color = GREEN if self.energy >= ENERGY["max"] else YELLOW
+            pygame.draw.rect(self.screen, color, (12, H - 28, fill, 12), border_radius=6)
+        pygame.draw.rect(self.screen, GREY, (10, H - 30, 180, 16), 1, border_radius=8)
+        hint = self.t("Q 清屏", "Q bomb") if self.energy >= ENERGY["max"] else self.t("能量", "Energy")
+        self.text(self.screen, hint, 15, WHITE if self.energy >= ENERGY["max"] else GREY,
+                  (198, H - 32))
+        self.text(self.screen, self.t(f"火力 Lv.{p.firepower}", f"PWR Lv.{p.firepower}"),
+                  15, ORANGE, (W - 10, H - 32), anchor="topright")
+
+        if self.banner_timer > 0 and self.banner:
+            alpha = min(255, self.banner_timer * 5)
+            self.text(self.screen, self.banner, 40, WHITE, (W // 2, 190),
+                      anchor="center", alpha=alpha)
+
+    def draw_overlay(self, title, lines, title_color=WHITE, top=None):
+        mask = pygame.Surface((W, H), pygame.SRCALPHA)
+        mask.fill((0, 0, 0, 140))
+        self.screen.blit(mask, (0, 0))
+        base = H // 2 - 120 if top is None else top
+        self.text(self.screen, title, 46, title_color, (W // 2, base), anchor="center")
+        y = base + 74
+        for s, size, color in lines:
+            self.text(self.screen, s, size, color, (W // 2, y), anchor="center")
+            y += size + 20
+
+    def draw_start(self):
+        plane_pts = [(W // 2, 26), (W // 2 - 22, 72), (W // 2 + 22, 72)]
+        pygame.draw.polygon(self.screen, BLUE, plane_pts)
+        pygame.draw.polygon(self.screen, WHITE, plane_pts, 2)
+        self.text(self.screen, self.t("飞机大战", "PLANE WAR"), 48, BLUE, (W // 2, 112), anchor="center")
+
+        controls = [
+            self.t("方向键 / WASD 移动    Shift 低速精准", "Arrows/WASD move    Shift focus"),
+            self.t("空格 开火    Q 清屏大招", "Space fire    Q bomb"),
+            self.t("P / Esc 暂停    左右键 选关", "P/Esc pause    Left/Right select stage"),
+        ]
+        y = 168
+        for line in controls:
+            self.text(self.screen, line, 16, GREY, (W // 2, y), anchor="center")
+            y += 24
+
+        pygame.draw.rect(self.screen, (18, 22, 40), (138, 252, 204, 86), border_radius=12)
+        pygame.draw.rect(self.screen, (48, 58, 88), (138, 252, 204, 86), 1, border_radius=12)
+        self.text(self.screen, self.t("关卡", "STAGE"), 15, GREY, (W // 2, 266), anchor="center")
+        self.text(self.screen, f"{self.selected_stage} / {TOTAL_STAGES}", 30, LIGHT_BLUE,
+                  (W // 2, 298), anchor="center")
+        self.text(self.screen, self.t("← → 选择已解锁关卡", "← → select unlocked stage"),
+                  13, GREY, (W // 2, 324), anchor="center")
+
+        pygame.draw.rect(self.screen, (18, 22, 40), (138, 352, 204, 86), border_radius=12)
+        pygame.draw.rect(self.screen, (48, 58, 88), (138, 352, 204, 86), 1, border_radius=12)
+        self.text(self.screen, self.t("最高分", "BEST"), 15, GREY, (W // 2, 366), anchor="center")
+        self.text(self.screen, str(self.high), 30, YELLOW, (W // 2, 396), anchor="center")
+        self.text(self.screen, self.t(f"已解锁 1 - {self.unlocked} 关",
+                                      f"Unlocked 1 - {self.unlocked}"), 13, GREY, (W // 2, 422), anchor="center")
+
+        if (pygame.time.get_ticks() // 480) % 2 == 0:
+            self.text(self.screen, self.t("按 回车 开始游戏", "Press ENTER to start"),
+                      26, WHITE, (W // 2, 486), anchor="center")
+        self.text(self.screen, self.t("道具：绿十字回血  黄闪电充能  橙箭头升火力  蓝盾无敌",
+                                      "Items: heal / energy / power / shield"), 14, (90, 100, 125),
+                  (W // 2, 536), anchor="center")
+        self.text(self.screen, self.t("每关末尾 BOSS，共 5 关", "5 stages, boss at the end of each"),
+                  14, (90, 100, 125), (W // 2, 560), anchor="center")
+        self.text(self.screen, self.t("Esc 退出", "ESC to quit"), 16, GREY, (W // 2, 606), anchor="center")
+
+    def draw(self):
+        self.screen.fill(BLACK)
+        for s in self.stars:
+            s.draw(self.screen)
+        for pt in self.particles:
+            pt.draw(self.screen)
+
+        if self.state == self.PLAY:
+            self.draw_play()
+        elif self.state == self.PAUSE:
+            self.draw_play()
+            self.draw_overlay(
+                self.t("暂停", "PAUSED"),
+                [
+                    (self.t(f"得分：{self.score}", f"Score: {self.score}"), 24, WHITE),
+                    (self.t("P / 回车 继续", "P / ENTER resume"), 20, GREY),
+                    (self.t("Esc 返回主菜单", "ESC back to menu"), 20, GREY),
+                ],
+                title_color=LIGHT_BLUE,
+            )
+        elif self.state == self.START:
+            self.draw_start()
+        elif self.state == self.STAGE_CLEAR:
+            self.draw_overlay(
+                self.t(f"第 {self.stage} 关完成", f"STAGE {self.stage} CLEAR"),
+                [
+                    (self.t(f"通关奖励：+{self.stage_clear_bonus}",
+                            f"Clear bonus: +{self.stage_clear_bonus}"), 24, YELLOW),
+                    (self.t(f"当前得分：{self.score}", f"Score: {self.score}"), 26, WHITE),
+                    (self.t("按 回车 进入下一关", "ENTER for next stage"), 22, GREY),
+                ],
+                title_color=GREEN,
+            )
+        elif self.state == self.VICTORY:
+            self.draw_overlay(
+                self.t("全部通关！", "VICTORY"),
+                [
+                    (self.t(f"最终得分：{self.score}", f"Final score: {self.score}"), 28, WHITE),
+                    (self.t(f"最高分：{self.high}", f"Best: {self.high}"), 24, YELLOW),
+                    (self.t("按 回车 返回主菜单", "ENTER back to menu"), 20, GREY),
+                ],
+                title_color=GREEN,
+            )
+        else:
+            self.draw_overlay(
+                self.t("游戏结束", "GAME OVER"),
+                [
+                    (self.t(f"本次得分：{self.score}", f"Score: {self.score}"), 28, WHITE),
+                    (self.t(f"最高分：{self.high}", f"Best: {self.high}"), 22, YELLOW),
+                    (self.t(f"到达第 {self.stage} 关", f"Reached stage {self.stage}"), 20, LIGHT_BLUE),
+                    (self.t("按 回车 返回主菜单", "ENTER back to menu"), 20, GREY),
+                ],
+                title_color=RED,
+            )
+
+    def run(self):
+        running = True
+        while running:
+            self.clock.tick(B.FPS)
+            running = self.handle_events()
+            if self.state == self.PLAY:
+                self.update_play()
+            elif self.state != self.PAUSE:
+                self.update_idle()
+            self.draw()
+            pygame.display.flip()
+        pygame.quit()
+
+
+if __name__ == "__main__":
+    PlaneWar().run()

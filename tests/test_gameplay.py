@@ -1,0 +1,317 @@
+import json
+import random
+
+import pygame
+
+import balance as B
+from entities import Boss, Bullet, Enemy, EnemyBullet, Player, PowerBall
+from plane_war import PlaneWar
+
+
+def make_game(tmp_path, unlocked=1, high=0):
+    path = tmp_path / "save.json"
+    path.write_text(json.dumps({
+        "high_score": high,
+        "highest_unlocked_stage": unlocked,
+    }), encoding="utf-8")
+    return PlaneWar(save_path=str(path))
+
+
+def post_key(key):
+    pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
+
+
+def bring_boss_on_screen(game):
+    boss = game.boss
+    boss.entered = True
+    boss.x = B.SCREEN_W / 2
+    boss.y = boss.TARGET_Y
+    boss.rect.center = (int(boss.x), int(boss.y))
+
+
+def test_player_damage_grants_invincibility_and_drops_firepower():
+    player = Player()
+    player.firepower = 3
+    assert player.apply_damage() is True
+    assert player.lives == B.PLAYER["start_lives"] - 1
+    assert player.firepower == 2
+    assert player.invincible == B.PLAYER["invincible_frames"]
+    assert player.apply_damage() is False
+    assert player.lives == B.PLAYER["start_lives"] - 1
+
+    player.invincible = 0
+    player.shield = 10
+    assert player.apply_damage() is False
+    assert player.lives == B.PLAYER["start_lives"] - 1
+
+
+def test_player_upgrade_caps_and_hitbox():
+    player = Player()
+    assert player.heal() is True
+    assert player.lives == B.PLAYER["start_lives"] + 1
+    for _ in range(10):
+        player.heal()
+    assert player.lives == B.PLAYER["max_lives"]
+    assert player.heal() is False
+
+    assert player.add_power() is True
+    assert player.firepower == 2
+    assert player.add_power() is True
+    assert player.add_power() is False
+    assert player.firepower == B.FIRE["max_power"]
+    assert player.hitbox.width < player.rect.width
+
+
+def test_enemy_takes_hp_damage_and_flashes():
+    enemy = Enemy("mid", 100, -40, stage=1)
+    assert enemy.hp == 3
+    assert enemy.hit(1) is False
+    assert enemy.hp == 2
+    assert enemy.flash > 0
+    assert enemy.hit(2) is True
+    assert enemy.hp <= 0
+
+
+def test_enemy_paths_move_as_expected():
+    straight = Enemy("small", 100, -40, stage=1, path="straight")
+    y0 = straight.y
+    straight.update()
+    assert straight.y > y0
+
+    sine = Enemy("mid", 100, -40, stage=1, path="sine")
+    x0 = sine.x
+    for _ in range(10):
+        sine.update()
+    assert sine.x != x0
+
+    sweep = Enemy("small", -40, 100, stage=1, path="sweep_right")
+    sweep.update()
+    assert sweep.x > -40
+    assert sweep.rect.centerx == int(sweep.x)
+
+
+def test_enemy_fires_into_group():
+    random.seed(0)
+    enemy = Enemy("big", 200, 200, stage=1, path="straight")
+    enemy.fire_chance = 1.0
+    bullets = pygame.sprite.Group()
+    enemy.update(bullets)
+    assert len(bullets) == 3
+
+
+def test_powerball_moves_down_for_every_kind():
+    for kind in B.POWERUPS:
+        ball = PowerBall(kind, (240, 100))
+        assert ball.kind == kind
+        y0 = ball.y
+        ball.update()
+        assert ball.y > y0
+
+
+def test_boss_enters_fires_and_takes_damage():
+    random.seed(3)
+    boss = Boss(1)
+    assert boss.max_hp == 70
+    bullets = pygame.sprite.Group()
+    for _ in range(160):
+        boss.update(bullets, target_pos=(240, 600))
+    assert boss.entered is True
+    for _ in range(200):
+        boss.update(bullets, target_pos=(240, 600))
+    assert len(bullets) > 0
+    assert boss.attacks_fired >= 1
+    assert boss.hit(1) is False
+    assert boss.hit(boss.hp) is True
+    assert boss.hp == 0
+
+
+def test_start_menu_selects_only_unlocked_stages(tmp_path):
+    game = make_game(tmp_path, unlocked=3)
+    assert game.state == PlaneWar.START
+    assert game.selected_stage == 3
+    post_key(pygame.K_LEFT)
+    game.handle_events()
+    assert game.selected_stage == 2
+    post_key(pygame.K_RIGHT)
+    post_key(pygame.K_RIGHT)
+    game.handle_events()
+    assert game.selected_stage == 3
+
+
+def test_enter_starts_selected_stage(tmp_path):
+    game = make_game(tmp_path, unlocked=2)
+    post_key(pygame.K_RETURN)
+    assert game.handle_events() is True
+    assert game.state == PlaneWar.PLAY
+    assert game.stage == 2
+    assert game.waves_left == B.wave_count(2)
+    assert game.player.lives == B.PLAYER["start_lives"]
+
+
+def test_pause_resume_and_back_to_menu(tmp_path):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    post_key(pygame.K_p)
+    game.handle_events()
+    assert game.state == PlaneWar.PAUSE
+    post_key(pygame.K_RETURN)
+    game.handle_events()
+    assert game.state == PlaneWar.PLAY
+    post_key(pygame.K_ESCAPE)
+    game.handle_events()
+    assert game.state == PlaneWar.PAUSE
+    post_key(pygame.K_ESCAPE)
+    game.handle_events()
+    assert game.state == PlaneWar.START
+
+
+def test_wave_spawns_and_boss_appears_after_clear(tmp_path):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    game.wave_timer = 0
+    game.update_play()
+    assert len(game.enemies) > 0
+    assert game.waves_left == B.wave_count(1) - 1
+
+    game.enemies.empty()
+    game.waves_left = 0
+    game.update_play()
+    assert game.boss is not None
+    assert game.boss.hp == B.boss_hp(1)
+
+
+def test_boss_kill_advances_stage_and_unlocks_next(tmp_path):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    game.waves_left = 0
+    game.enemies.empty()
+    game.update_play()
+    assert game.boss is not None
+    bring_boss_on_screen(game)
+
+    game.boss.hp = 1
+    game.bullets.add(Bullet((game.boss.rect.centerx, game.boss.rect.centery + 30)))
+    game.update_play()
+    assert game.state == PlaneWar.STAGE_CLEAR
+    assert game.boss is None
+    assert game.score >= B.boss_score(1) + B.stage_clear_bonus(1)
+    assert game.unlocked == 2
+    saved = json.loads((tmp_path / "save.json").read_text(encoding="utf-8"))
+    assert saved["highest_unlocked_stage"] == 2
+
+    post_key(pygame.K_RETURN)
+    game.handle_events()
+    assert game.state == PlaneWar.PLAY
+    assert game.stage == 2
+    assert game.waves_left == B.wave_count(2)
+
+
+def test_final_stage_boss_win_shows_victory(tmp_path):
+    game = make_game(tmp_path, unlocked=B.TOTAL_STAGES)
+    game.start_run(B.TOTAL_STAGES)
+    game.waves_left = 0
+    game.enemies.empty()
+    game.update_play()
+    bring_boss_on_screen(game)
+    game.boss.hp = 1
+    game.bullets.add(Bullet((game.boss.rect.centerx, game.boss.rect.centery + 30)))
+    game.update_play()
+    assert game.state == PlaneWar.VICTORY
+    assert game.unlocked == B.TOTAL_STAGES
+
+    post_key(pygame.K_RETURN)
+    game.handle_events()
+    assert game.state == PlaneWar.START
+
+
+def test_game_over_saves_high_score(tmp_path):
+    game = make_game(tmp_path, high=100)
+    game.start_run(1)
+    game.score = 999
+    game.player.lives = 1
+    game.player.invincible = 0
+    game.player.shield = 0
+    game.hurt()
+    assert game.state == PlaneWar.OVER
+    assert game.high == 999
+    saved = json.loads((tmp_path / "save.json").read_text(encoding="utf-8"))
+    assert saved["high_score"] == 999
+
+    post_key(pygame.K_RETURN)
+    game.handle_events()
+    assert game.state == PlaneWar.START
+
+
+def test_bomb_clears_enemies_and_damages_boss(tmp_path):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    enemy = Enemy("small", 200, 200)
+    game.enemies.add(enemy)
+    game.enemy_bullets.add(EnemyBullet((200, 300)))
+    game.energy = B.ENERGY["max"]
+    score_before = game.score
+    game.use_bomb()
+    assert len(game.enemies) == 0
+    assert len(game.enemy_bullets) == 0
+    assert game.energy == 0
+    assert game.score == score_before + enemy.score
+
+    game.energy = B.ENERGY["max"]
+    game.spawn_boss()
+    boss = game.boss
+    hp_before = boss.hp
+    game.use_bomb()
+    assert boss.hp == hp_before - B.ENERGY["bomb_boss_damage"]
+
+
+def test_powerups_apply_effects(tmp_path):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    game.collect_power(PowerBall("energy", (240, 300)))
+    assert game.energy == B.ENERGY["pickup_gain"]
+    game.collect_power(PowerBall("power", (240, 300)))
+    assert game.player.firepower == 2
+    game.collect_power(PowerBall("shield", (240, 300)))
+    assert game.player.shield == B.PLAYER["shield_frames"]
+    game.player.lives = 3
+    game.collect_power(PowerBall("heal", (240, 300)))
+    assert game.player.lives == 4
+
+
+def test_draw_covers_every_state(tmp_path):
+    game = make_game(tmp_path)
+    game.draw()
+    game.start_run(1)
+    game.draw()
+    game.spawn_boss()
+    game.draw()
+    game.state = PlaneWar.PAUSE
+    game.draw()
+    game.state = PlaneWar.STAGE_CLEAR
+    game.stage_clear_bonus = 200
+    game.draw()
+    game.state = PlaneWar.VICTORY
+    game.draw()
+    game.state = PlaneWar.OVER
+    game.draw()
+
+
+def test_headless_simulation_runs_without_errors(tmp_path):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    for _ in range(200):
+        game.update_play()
+    game.draw()
+
+    game.state = PlaneWar.PLAY
+    game.player.lives = B.PLAYER["start_lives"]
+    game.waves_left = 0
+    game.enemies.empty()
+    game.update_play()
+    assert game.boss is not None
+    for _ in range(450):
+        if game.state == PlaneWar.PLAY:
+            game.update_play()
+        else:
+            game.update_idle()
+    game.draw()
