@@ -561,6 +561,79 @@ def test_draw_covers_every_state(tmp_path):
     game.draw()
 
 
+def test_auto_toggle_starts_selected_stage(tmp_path):
+    game = make_game(tmp_path, unlocked=2)
+    post_key(pygame.K_t)
+    game.handle_events()
+    assert game.auto_play is True
+    assert game.selected_stage == 2
+    assert game.auto_timer == 40
+    assert game.banner_timer == 70
+    for _ in range(40):
+        game.update_idle()
+    assert game.state == PlaneWar.PLAY
+    assert game.stage == 2
+
+
+def test_auto_mode_moves_toward_enemy_and_fires(tmp_path):
+    game = make_game(tmp_path)
+    game.auto_play = True
+    game.start_run(1)
+    game.enemies.add(Enemy("small", 90, 300, 1, "straight"))
+    x0 = game.player.rect.centerx
+    game.update_play()
+    assert game.player.rect.centerx < x0
+    assert len(game.bullets) > 0
+    assert game.player.lives == B.PLAYER["start_lives"]
+
+
+def test_auto_advances_after_stage_clear_and_retries_after_over(tmp_path):
+    game = make_game(tmp_path)
+    game.auto_play = True
+    game.start_run(1)
+    game.state = PlaneWar.STAGE_CLEAR
+    game.auto_timer = 1
+    game.update_idle()
+    assert game.state == PlaneWar.PLAY
+    assert game.stage == 2
+
+    stage = game.stage
+    game.state = PlaneWar.OVER
+    game.auto_timer = 1
+    game.update_idle()
+    assert game.state == PlaneWar.PLAY
+    assert game.stage == stage
+    assert game.score == 0
+
+
+def test_auto_bombs_boss_when_energy_full(tmp_path):
+    game = make_game(tmp_path)
+    game.auto_play = True
+    game.start_run(1)
+    game.spawn_boss()
+    bring_boss_on_screen(game)
+    game.energy = B.ENERGY["max"]
+    hp_before = game.boss.hp
+    game.update_play()
+    assert game.boss.hp == hp_before - B.ENERGY["bomb_boss_damage"]
+    assert game.energy == 0
+
+
+def test_auto_victory_loops_to_stage_one(tmp_path):
+    game = make_game(tmp_path, unlocked=B.TOTAL_STAGES)
+    game.auto_play = True
+    game.state = PlaneWar.VICTORY
+    game.auto_timer = 1
+    game.update_idle()
+    assert game.state == PlaneWar.START
+    assert game.selected_stage == 1
+    assert game.auto_timer == 40
+    for _ in range(40):
+        game.update_idle()
+    assert game.state == PlaneWar.PLAY
+    assert game.stage == 1
+
+
 def test_headless_simulation_runs_without_errors(tmp_path):
     game = make_game(tmp_path)
     game.start_run(1)

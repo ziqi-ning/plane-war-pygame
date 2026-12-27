@@ -8,9 +8,10 @@
 - 3 种小怪（小 / 中 / 大）与 6 种编队（横排、V 字、斜线、集群、横穿、钳形）
 - 5 种道具：回血、升火力、充能、护盾、僚机
 - 能量清屏大招、三档火力、受击无敌帧、Shift 低速精准移动、键盘 / 鼠标切换
+- 自动游玩模式：按 `T` 或 `F2` 让 AI 自动走位、射击、放大招并连续闯关，适合挂机看它自测
 - 暂停、选关、最高分与关卡进度自动存档
 - 5 套关卡星云背景与 1 套主菜单背景，玩家机按血量显示受损外观
-- 全局数值集中在 `balance.py`，68 个自动化测试，并提供 GitHub Actions 配置模板
+- 全局数值集中在 `balance.py`，79 个自动化测试，并提供 GitHub Actions 配置模板
 
 ## 环境与运行
 
@@ -39,6 +40,7 @@ python plane_war.py
 | 开始 / 继续 / 进入下一关 | 回车 |
 | 主菜单选择已解锁关卡 | `←` `→` 或 `A` `D` |
 | 切换键盘 / 鼠标操作 | `M`（主菜单、游戏内、暂停时都可用，会写入存档并显示提示） |
+| 切换自动游玩 | `T` 或 `F2`（任意界面可用，再按一次切回手动） |
 | 退出游戏 | 窗口关闭，或主菜单按 `Esc` |
 
 ## 玩法规则
@@ -65,6 +67,16 @@ python plane_war.py
 
 掉落概率：小怪 6%、中怪 15%、大怪 35%，随关卡略微提高；道具类型权重为回血 20 / 火力 26 / 充能 28 / 护盾 16 / 僚机 10。另有保底机制：每关累计 10 次未掉落击杀必定掉落一次，并且每关第一次保底掉落必为僚机，保证每关开头就能体验到僚机。
 
+### 自动游玩
+
+按 `T` 或 `F2` 开关自动游玩：
+
+- AI 每帧模拟未来 9 帧的移动轨迹，躲开敌弹、敌机和 BOSS，优先站到最近敌人或 BOSS 下方输出，并顺路捡道具。
+- 自动连发；能量满时会在 BOSS 出现或弹幕/敌机较多时放清屏大招。
+- 主菜单等待约 0.7 秒后自动开始当前最高已解锁关卡；过关自动进入下一关；失败自动重试本关；五关通关后从第 1 关循环。
+- 游戏画面顶部显示 `自动游玩中`；再次按 `T` 可随时手动接管，按 `P` / `Esc` 可暂停。
+- 决策逻辑在 `autopilot.py`，不依赖 Pygame，可单独测试；无头模拟下自动通关全部 5 关约需 4 分钟，全程不死并循环下一轮。
+
 ### 关卡与数值
 
 所有可调数值集中在 `balance.py`：
@@ -85,7 +97,7 @@ pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-测试覆盖数值缩放、编队布局、存档兼容与原子写、贴图文件尺寸与受击白闪、玩家/敌机/BOSS 行为、Shift 减速与判定框缩小、空格射击与冷却、Q 大招能量门槛、BOSS 狂暴提示、僚机与保底掉落、游戏内切换鼠标操作、关卡推进、道具效果与各界面绘制。Pygame 测试使用 dummy 显示驱动，无需真实窗口。`pytest.ini` 已把测试范围限定在 `tests/`，不会收集 `references/` 里的第三方测试。
+测试覆盖数值缩放、编队布局、存档兼容与原子写、贴图文件尺寸与受击白闪、玩家/敌机/BOSS 行为、Shift 减速与判定框缩小、空格射击与冷却、Q 大招能量门槛、BOSS 狂暴提示、僚机与保底掉落、游戏内切换鼠标操作、自动游玩 AI 躲弹/对准/大招决策与自动闯关流程、关卡推进、道具效果与各界面绘制。Pygame 测试使用 dummy 显示驱动，无需真实窗口。`pytest.ini` 已把测试范围限定在 `tests/`，不会收集 `references/` 里的第三方测试。
 
 ## 代码结构
 
@@ -94,7 +106,8 @@ python -m pytest -q
 | `balance.py` | 全局数值表与平衡纯函数：敌机、BOSS、关卡缩放、编队布局、掉落权重 |
 | `save_manager.py` | 存档读写：容错合并默认值、原子写入，兼容旧版 `high_score.json` |
 | `entities.py` | `Player`、`Bullet`、`EnemyBullet`、`Enemy`、`Boss`、`PowerBall`、`Drone`、`Particle`、`Star` |
-| `plane_war.py` | `PlaneWar` 主循环、输入、关卡流程、碰撞、界面绘制 |
+| `autopilot.py` | 自动游玩 AI：轨迹评估走位、自动开火、大招决策，纯 Python 无 Pygame 依赖 |
+| `plane_war.py` | `PlaneWar` 主循环、输入、关卡流程、碰撞、自动游玩状态切换、界面绘制 |
 | `tests/` | 单元测试与无头 Pygame 测试 |
 | `assets/` | 飞船、敌机、BOSS、道具、子弹贴图与关卡背景 |
 | `tools/` | 素材构建脚本：从参考仓库缩放转存 CC0 贴图并裁剪背景 |
@@ -112,7 +125,8 @@ python -m pytest -q
 | 关卡流程 | `begin_stage`、`spawn_wave`、`spawn_boss`、`Boss` 狂暴阶段、`on_boss_killed`、`on_stage_clear`、`next_stage`、`unlocked_after_clear` |
 | 数值平衡 | `STAGE_SCALING`、`BOSS`、`DRONE` 与 `enemy_hp`、`enemy_score`、`boss_hp`、`boss_attack_interval`、`wave_interval` 等纯函数及对应测试 |
 | 道具系统 | `PowerBall`、`Drone`、`POWERUPS`、`roll_powerup`、`power_drop_chance`、`PlaneWar.collect_power`、`PlaneWar.add_drone` |
-| 全模块 | 四个模块的解耦 + `tests/` 回归测试 + 可选 CI 模板 |
+| 自动测试 / 演示 | `autopilot.py`、`PlaneWar.toggle_auto`、`auto_decision`、`update_idle` 自动开始/切关/重试/循环 |
+| 全模块 | `balance.py`、`save_manager.py`、`entities.py`、`autopilot.py`、`plane_war.py` 解耦 + `tests/` 回归测试 + 可选 CI 模板 |
 
 ## 开源项目借鉴与出处
 

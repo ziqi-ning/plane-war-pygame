@@ -275,6 +275,17 @@ class Enemy(pygame.sprite.Sprite):
         self.flash = 4
         return self.hp <= 0
 
+    def velocity(self):
+        if self.path == "straight":
+            return 0.0, self.speed
+        if self.path == "sine":
+            return math.cos(self.age * 0.06) * 2.76, self.speed * 0.85
+        if self.path == "sweep_right":
+            return self.speed * 1.9, self.speed * 0.25
+        if self.path == "sweep_left":
+            return -self.speed * 1.9, self.speed * 0.25
+        return 0.0, self.speed
+
     def _fire(self, bullets):
         if self.kind == "big":
             for vx in (-1.4, 0.0, 1.4):

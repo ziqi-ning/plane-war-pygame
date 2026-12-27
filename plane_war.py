@@ -16,12 +16,14 @@
     左右键              主菜单选择已解锁关卡
 """
 
+import math
 import os
 import random
 
 import pygame
 
 import balance as B
+from autopilot import decide as auto_decide
 from balance import (
     DRONE,
     DROP_PITY_KILLS,
@@ -101,6 +103,8 @@ class PlaneWar:
         self.selected_stage = self.unlocked
         self.life_icon = pygame.transform.scale(load_sprite("player_full.png"), (30, 27))
         self.menu_ship = pygame.transform.scale(load_sprite("player_full.png"), (84, 74))
+        self.auto_play = False
+        self.auto_timer = 0
 
         self.stars = [Star() for _ in range(70)]
         self.particles = []
@@ -191,10 +195,12 @@ class PlaneWar:
         self.reset_run(stage)
         self.begin_stage(stage)
         self.state = self.PLAY
+        self.auto_timer = 0
 
     def next_stage(self):
         self.begin_stage(self.stage + 1)
         self.state = self.PLAY
+        self.auto_timer = 0
 
     def to_start(self):
         self.clear_field()
@@ -206,6 +212,7 @@ class PlaneWar:
         self.particles = []
         self.selected_stage = self.unlocked
         self.state = self.START
+        self.auto_timer = 40 if self.auto_play else 0
 
     def pause_to_menu(self):
         self.update_high()
@@ -216,6 +223,24 @@ class PlaneWar:
         self.update_high()
         self.save_progress()
         self.state = self.OVER
+        self.auto_timer = 60 if self.auto_play else 0
+
+    def toggle_auto(self):
+        self.auto_play = not self.auto_play
+        if self.auto_play:
+            if self.state == self.START:
+                self.selected_stage = self.unlocked
+            if self.state in (self.START, self.STAGE_CLEAR):
+                self.auto_timer = 40
+            elif self.state in (self.OVER, self.VICTORY):
+                self.auto_timer = 60
+            else:
+                self.auto_timer = 0
+            self.banner = self.t("自动游玩：开", "AUTO PLAY: ON")
+        else:
+            self.auto_timer = 0
+            self.banner = self.t("自动游玩：关", "AUTO PLAY: OFF")
+        self.banner_timer = 70
 
     # ------------------------------------------------------------ 循环
     def handle_events(self):
@@ -257,6 +282,9 @@ class PlaneWar:
                 else:
                     self.banner = self.t("能量不足", "NOT ENOUGH ENERGY")
                     self.banner_timer = 40
+
+            elif e.key in (pygame.K_t, pygame.K_F2):
+                self.toggle_auto()
 
             elif e.key == pygame.K_m and self.state in (self.START, self.PLAY, self.PAUSE):
                 self.control_mode = 1 - self.control_mode
@@ -336,6 +364,7 @@ class PlaneWar:
         self.save_progress()
         self.enemy_bullets.empty()
         self.state = self.VICTORY if self.stage >= TOTAL_STAGES else self.STAGE_CLEAR
+        self.auto_timer = 45 if self.auto_play else 0
 
     def add_drone(self):
         if len(self.drones) >= DRONE["max_count"]:
@@ -375,36 +404,98 @@ class PlaneWar:
         for s in self.stars:
             s.update()
         self.particles = [p for p in self.particles if p.update()]
+        if self.banner_timer > 0:
+            self.banner_timer -= 1
+        if not self.auto_play:
+            return
+        if self.auto_timer > 0:
+            self.auto_timer -= 1
+        if self.auto_timer > 0:
+            return
+        if self.state == self.START:
+            self.start_run(self.selected_stage)
+        elif self.state == self.STAGE_CLEAR:
+            self.next_stage()
+        elif self.state == self.OVER:
+            self.start_run(self.stage)
+        elif self.state == self.VICTORY:
+            self.to_start()
+            self.selected_stage = 1
+
+    def auto_decision(self):
+        p = self.player
+        bounds = (
+            p.rect.width // 2 + 8,
+            76,
+            W - p.rect.width // 2 - 8,
+            H - 30 - p.rect.height // 2,
+        )
+        bullets = [(b.rect.centerx, b.rect.centery, b.vx, b.vy) for b in self.enemy_bullets]
+        enemies = []
+        for en in self.enemies:
+            vx, vy = en.velocity()
+            enemies.append((
+                en.rect.centerx, en.rect.centery,
+                en.rect.width / 2, en.rect.height / 2,
+                vx, vy,
+            ))
+        powerups = [(ball.rect.centerx, ball.rect.centery, ball.kind) for ball in self.powers]
+        boss = None
+        if self.boss is not None:
+            boss = (
+                self.boss.rect.centerx,
+                self.boss.rect.centery,
+                self.boss.rect.width / 2,
+                self.boss.rect.height / 2,
+            )
+        return auto_decide(
+            p.rect.centerx, p.rect.centery, bounds,
+            bullets, enemies, powerups, boss, self.energy,
+        )
 
     def update_play(self):
         p = self.player
         keys = pygame.key.get_pressed()
-        focused = keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]
-        self.focused = focused
-
-        if self.control_mode == 1:
-            if pygame.mouse.get_focused():
-                pos = pygame.mouse.get_pos()
-                if self.screen.get_rect().collidepoint(pos):
-                    self.mouse_target = pos
-            p.rect.center = self.mouse_target
+        if self.auto_play:
+            decision = self.auto_decision()
+            focused = False
+            dx, dy = decision.dx, decision.dy
+            length = math.hypot(dx, dy)
+            if length > 1e-6:
+                dx /= length
+                dy /= length
+            p.rect.x += round(dx * p.speed)
+            p.rect.y += round(dy * p.speed)
+            firing = decision.fire
+            if decision.bomb and self.energy >= ENERGY["max"]:
+                self.use_bomb()
         else:
-            speed = p.speed * (PLAYER["focus_factor"] if focused else 1.0)
-            dx = (1 if (keys[pygame.K_RIGHT] or keys[pygame.K_d]) else 0) - (
-                1 if (keys[pygame.K_LEFT] or keys[pygame.K_a]) else 0)
-            dy = (1 if (keys[pygame.K_DOWN] or keys[pygame.K_s]) else 0) - (
-                1 if (keys[pygame.K_UP] or keys[pygame.K_w]) else 0)
-            if dx and dy:
-                dx *= 0.7071
-                dy *= 0.7071
-            p.rect.x += round(dx * speed)
-            p.rect.y += round(dy * speed)
+            focused = keys[pygame.K_LSHIFT] or keys[pygame.K_RSHIFT]
+            firing = keys[pygame.K_SPACE]
+            if self.control_mode == 1:
+                if pygame.mouse.get_focused():
+                    pos = pygame.mouse.get_pos()
+                    if self.screen.get_rect().collidepoint(pos):
+                        self.mouse_target = pos
+                p.rect.center = self.mouse_target
+            else:
+                speed = p.speed * (PLAYER["focus_factor"] if focused else 1.0)
+                dx = (1 if (keys[pygame.K_RIGHT] or keys[pygame.K_d]) else 0) - (
+                    1 if (keys[pygame.K_LEFT] or keys[pygame.K_a]) else 0)
+                dy = (1 if (keys[pygame.K_DOWN] or keys[pygame.K_s]) else 0) - (
+                    1 if (keys[pygame.K_UP] or keys[pygame.K_w]) else 0)
+                if dx and dy:
+                    dx *= 0.7071
+                    dy *= 0.7071
+                p.rect.x += round(dx * speed)
+                p.rect.y += round(dy * speed)
+        self.focused = focused
         p.rect.clamp_ip(self.screen.get_rect())
         p.update(focused)
 
         if self.fire_cooldown > 0:
             self.fire_cooldown -= 1
-        if keys[pygame.K_SPACE] and self.fire_cooldown == 0:
+        if firing and self.fire_cooldown == 0:
             for vx, vy in FIRE["patterns"][p.firepower]:
                 self.bullets.add(Bullet(p.rect.midtop, vx, vy))
             self.fire_cooldown = FIRE["cooldown_frames"]
@@ -506,6 +597,9 @@ class PlaneWar:
                                       f"Best: {max(self.high, self.score)}"), 17, GREY, (10, 37))
         self.text(self.screen, self.t(f"第 {self.stage} 关", f"STAGE {self.stage}"),
                   17, LIGHT_BLUE, (W // 2, 12), anchor="midtop")
+        if self.auto_play:
+            self.text(self.screen, self.t("自动游玩中", "AUTO PLAY"), 13, CYAN,
+                      (W // 2, 34), anchor="midtop")
 
         for i in range(p.lives):
             x = W - 22 - i * 30
@@ -558,11 +652,12 @@ class PlaneWar:
         self.text(self.screen, self.t("飞机大战", "PLANE WAR"), 48, (120, 200, 255), (W // 2, 112), anchor="center")
 
         mode_label = self.t("鼠标", "Mouse") if self.control_mode == 1 else self.t("键盘", "Keyboard")
+        auto_label = self.t("开", "ON") if self.auto_play else self.t("关", "OFF")
         controls = [
             self.t("方向键 / WASD 移动    Shift 低速精准", "Arrows/WASD move    Shift focus"),
             self.t("空格 开火    Q 清屏大招", "Space fire    Q bomb"),
-            self.t(f"P / Esc 暂停  左右键 选关  M 操作：{mode_label}",
-                   f"P/Esc pause  ←→ stage  M control: {mode_label}"),
+            self.t(f"P / Esc 暂停  M 操作：{mode_label}  T 自动：{auto_label}",
+                   f"P/Esc pause  M control: {mode_label}  T auto: {auto_label}"),
         ]
         y = 168
         for line in controls:
@@ -607,11 +702,13 @@ class PlaneWar:
         elif self.state == self.PAUSE:
             self.draw_play()
             mode_label = self.t("鼠标", "Mouse") if self.control_mode == 1 else self.t("键盘", "Keyboard")
+            auto_label = self.t("开", "ON") if self.auto_play else self.t("关", "OFF")
             self.draw_overlay(
                 self.t("暂停", "PAUSED"),
                 [
                     (self.t(f"得分：{self.score}", f"Score: {self.score}"), 24, WHITE),
                     (self.t(f"M 切换操作：当前 {mode_label}", f"M control: {mode_label}"), 18, LIGHT_BLUE),
+                    (self.t(f"T 自动游玩：{auto_label}", f"T auto play: {auto_label}"), 18, CYAN),
                     (self.t("P / 回车 继续", "P / ENTER resume"), 20, GREY),
                     (self.t("Esc 返回主菜单", "ESC back to menu"), 20, GREY),
                 ],
