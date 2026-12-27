@@ -340,10 +340,10 @@ def build_cover():
 
 def build_body():
     para("基于 Python + Pygame 的《飞机大战》",
-         size=18, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False,
+         size=16, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False,
          before=0, after=0, line_spacing=1.4)
     para("游戏设计与实现",
-         size=18, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False,
+         size=16, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False,
          before=0, after=6, line_spacing=1.4)
     para("组员：________    ________    ________",
          size=14, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, after=10)
