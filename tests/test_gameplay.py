@@ -17,6 +17,14 @@ def make_game(tmp_path, unlocked=1, high=0):
     return PlaneWar(save_path=str(path))
 
 
+class FakeKeys:
+    def __init__(self, *pressed):
+        self.pressed = set(pressed)
+
+    def __getitem__(self, key):
+        return key in self.pressed
+
+
 def post_key(key):
     pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=key))
 
@@ -328,6 +336,90 @@ def test_drone_fires_at_nearest_target_and_follows_player():
     drone.update(player, [], straight)
     shot = next(iter(straight))
     assert shot.vx == 0 and shot.vy < 0
+
+
+def test_shift_focus_slows_movement_and_shrinks_hitbox(tmp_path, monkeypatch):
+    game = make_game(tmp_path)
+    game.start_run(1)
+
+    x0 = game.player.rect.x
+    monkeypatch.setattr(pygame.key, "get_pressed", lambda: FakeKeys(pygame.K_RIGHT))
+    game.update_play()
+    normal_dx = game.player.rect.x - x0
+    assert normal_dx == round(B.PLAYER["speed"])
+    normal_hitbox = game.player.hitbox.size
+
+    x1 = game.player.rect.x
+    monkeypatch.setattr(pygame.key, "get_pressed",
+                        lambda: FakeKeys(pygame.K_LSHIFT, pygame.K_RIGHT))
+    game.update_play()
+    focus_dx = game.player.rect.x - x1
+    assert focus_dx == round(B.PLAYER["speed"] * B.PLAYER["focus_factor"])
+    assert focus_dx < normal_dx
+    assert game.player.focused is True
+    assert game.player.hitbox.width < normal_hitbox[0]
+    assert game.player.hitbox.height < normal_hitbox[1]
+
+
+def test_shift_shrinks_collision_hitbox_against_bullets(tmp_path, monkeypatch):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    game.player.rect.center = (240, 590)
+
+    game.enemy_bullets.add(EnemyBullet((220, 590), vx=0.0, vy=0.0))
+    monkeypatch.setattr(pygame.key, "get_pressed", lambda: FakeKeys(pygame.K_LSHIFT))
+    game.update_play()
+    assert game.player.lives == B.PLAYER["start_lives"]
+    assert len(game.enemy_bullets) == 1
+
+    game.enemy_bullets.empty()
+    game.enemy_bullets.add(EnemyBullet((220, 590), vx=0.0, vy=0.0))
+    monkeypatch.setattr(pygame.key, "get_pressed", lambda: FakeKeys())
+    game.update_play()
+    assert game.player.lives == B.PLAYER["start_lives"] - 1
+    assert len(game.enemy_bullets) == 0
+
+
+def test_space_fires_bullets_by_firepower_with_cooldown(tmp_path, monkeypatch):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    game.player.firepower = 3
+    monkeypatch.setattr(pygame.key, "get_pressed", lambda: FakeKeys(pygame.K_SPACE))
+    game.update_play()
+    assert len(game.bullets) == len(B.FIRE["patterns"][3])
+    assert game.fire_cooldown == B.FIRE["cooldown_frames"]
+    game.update_play()
+    assert len(game.bullets) == len(B.FIRE["patterns"][3])
+
+
+def test_q_without_energy_shows_feedback(tmp_path):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    game.energy = 0
+    enemy = Enemy("small", 200, 200)
+    game.enemies.add(enemy)
+    post_key(pygame.K_q)
+    game.handle_events()
+    assert game.banner_timer == 40
+    assert game.banner
+    assert len(game.enemies) == 1
+    assert game.energy == 0
+
+
+def test_q_with_full_energy_fires_bomb(tmp_path):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    enemy = Enemy("small", 200, 200)
+    game.enemies.add(enemy)
+    game.enemy_bullets.add(EnemyBullet((200, 300)))
+    game.energy = B.ENERGY["max"]
+    score_before = game.score
+    post_key(pygame.K_q)
+    game.handle_events()
+    assert len(game.enemies) == 0
+    assert len(game.enemy_bullets) == 0
+    assert game.energy == 0
+    assert game.score == score_before + enemy.score
 
 
 def test_mouse_control_toggle_persists(tmp_path):

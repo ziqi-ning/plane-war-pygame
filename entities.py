@@ -105,6 +105,7 @@ class Player(pygame.sprite.Sprite):
         self.firepower = 1
         self.speed = PLAYER["speed"]
         self.visible = True
+        self.focused = False
 
     @staticmethod
     def _build_image():
@@ -117,10 +118,12 @@ class Player(pygame.sprite.Sprite):
 
     @property
     def hitbox(self):
-        """略小于外观的判定框，手感更宽容。"""
-        return self.rect.inflate(*PLAYER["hitbox_shrink"])
+        """略小于外观的判定框，按住 Shift 时进一步缩小。"""
+        shrink = PLAYER["focus_hitbox_shrink"] if self.focused else PLAYER["hitbox_shrink"]
+        return self.rect.inflate(*shrink)
 
-    def update(self):
+    def update(self, focused=False):
+        self.focused = focused
         if self.invincible > 0:
             self.invincible -= 1
             self.visible = (self.invincible // 6) % 2 == 0 or self.shield > 0

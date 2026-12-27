@@ -240,7 +240,11 @@ class PlaneWar:
                     self.state = self.PLAY
 
             elif e.key == pygame.K_q and self.state == self.PLAY:
-                self.use_bomb()
+                if self.energy >= ENERGY["max"]:
+                    self.use_bomb()
+                else:
+                    self.banner = self.t("能量不足", "NOT ENOUGH ENERGY")
+                    self.banner_timer = 40
 
             elif e.key == pygame.K_m and self.state in (self.START, self.PLAY, self.PAUSE):
                 self.control_mode = 1 - self.control_mode
@@ -384,7 +388,7 @@ class PlaneWar:
             p.rect.x += round(dx * speed)
             p.rect.y += round(dy * speed)
         p.rect.clamp_ip(self.screen.get_rect())
-        p.update()
+        p.update(focused)
 
         if self.fire_cooldown > 0:
             self.fire_cooldown -= 1
@@ -445,19 +449,23 @@ class PlaneWar:
         for ball in pygame.sprite.spritecollide(p, self.powers, True):
             self.collect_power(ball)
 
-        for en in pygame.sprite.spritecollide(p, self.enemies, True):
-            self.boom(en.rect.centerx, en.rect.centery, RED, 18)
-            self.hurt()
-            if self.state != self.PLAY:
-                return
+        for en in list(self.enemies):
+            if p.hitbox.colliderect(en.rect):
+                en.kill()
+                self.boom(en.rect.centerx, en.rect.centery, RED, 18)
+                self.hurt()
+                if self.state != self.PLAY:
+                    return
 
-        for b in pygame.sprite.spritecollide(p, self.enemy_bullets, True):
-            self.boom(b.rect.centerx, b.rect.centery, PURPLE, 8)
-            self.hurt()
-            if self.state != self.PLAY:
-                return
+        for b in list(self.enemy_bullets):
+            if p.hitbox.colliderect(b.rect):
+                b.kill()
+                self.boom(b.rect.centerx, b.rect.centery, PURPLE, 8)
+                self.hurt()
+                if self.state != self.PLAY:
+                    return
 
-        if self.boss is not None and pygame.sprite.collide_rect(p, self.boss):
+        if self.boss is not None and p.hitbox.colliderect(self.boss.rect):
             self.hurt()
             if self.state != self.PLAY:
                 return

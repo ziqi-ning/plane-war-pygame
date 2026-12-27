@@ -31,7 +31,8 @@ PLAYER = {
     "focus_factor": 0.45,
     "invincible_frames": 120,
     "shield_frames": 360,
-    "hitbox_shrink": (-18, -16),
+    "hitbox_shrink": (-10, -8),
+    "focus_hitbox_shrink": (-18, -16),
 }
 
 FIRE = {
