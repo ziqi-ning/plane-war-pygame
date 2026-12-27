@@ -342,13 +342,71 @@ def test_mouse_control_toggle_persists(tmp_path):
     assert loaded.control_mode == 1
 
 
+def test_m_toggles_control_mode_during_play_with_banner(tmp_path):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    post_key(pygame.K_m)
+    game.handle_events()
+    assert game.control_mode == 1
+    assert game.banner_timer == 70
+    assert game.banner
+    assert json.loads((tmp_path / "save.json").read_text(encoding="utf-8"))["control_mode"] == 1
+    post_key(pygame.K_m)
+    game.handle_events()
+    assert game.control_mode == 0
+
+
+def test_pity_drop_guarantees_first_drone_of_stage(tmp_path):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    random.seed(0)
+    game.kills_since_drop = B.DROP_PITY_KILLS - 1
+    game.on_enemy_killed(Enemy("small", 200, 200))
+    assert [ball.kind for ball in game.powers] == ["drone"]
+    assert game.drone_dropped_this_stage is True
+    assert game.kills_since_drop == 0
+
+    game.kills_since_drop = B.DROP_PITY_KILLS - 1
+    game.on_enemy_killed(Enemy("small", 200, 200))
+    assert len(game.powers) == 2
+    assert game.kills_since_drop == 0
+
+
+def test_boss_enrage_shows_banner(tmp_path):
+    game = make_game(tmp_path)
+    game.start_run(1)
+    game.waves_left = 0
+    game.enemies.empty()
+    game.update_play()
+    bring_boss_on_screen(game)
+    game.boss.hp = game.boss.max_hp // 2
+    game.update_play()
+    assert game.boss is not None
+    assert game.boss.enraged is True
+    assert game.boss_enrage_announced is True
+    assert game.banner_timer == 100
+    assert game.banner
+
+
 def test_mouse_mode_follows_cursor(tmp_path, monkeypatch):
     game = make_game(tmp_path)
     game.control_mode = 1
     game.start_run(1)
+    monkeypatch.setattr(pygame.mouse, "get_focused", lambda: True)
     monkeypatch.setattr(pygame.mouse, "get_pos", lambda: (120, 220))
     game.update_play()
     assert game.player.rect.center == (120, 220)
+
+
+def test_mouse_mode_ignores_unfocused_cursor(tmp_path, monkeypatch):
+    game = make_game(tmp_path)
+    game.control_mode = 1
+    game.start_run(1)
+    expected = game.player.rect.center
+    monkeypatch.setattr(pygame.mouse, "get_focused", lambda: False)
+    monkeypatch.setattr(pygame.mouse, "get_pos", lambda: (0, 0))
+    game.update_play()
+    assert game.player.rect.center == expected
 
 
 def test_draw_covers_every_state(tmp_path):

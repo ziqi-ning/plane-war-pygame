@@ -60,6 +60,8 @@ DRONE = {
     "follow_offset_y": 24,
 }
 
+DROP_PITY_KILLS = 10
+
 ENEMY_SPECS = {
     "small": {
         "size": (26, 30),

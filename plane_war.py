@@ -24,6 +24,7 @@ import pygame
 import balance as B
 from balance import (
     DRONE,
+    DROP_PITY_KILLS,
     ENERGY,
     FIRE,
     PLAYER,
@@ -147,6 +148,7 @@ class PlaneWar:
         self.score = 0
         self.energy = 0
         self.player = Player()
+        self.mouse_target = self.player.rect.center
         self.drones = pygame.sprite.Group()
         self.clear_field()
         self.waves_left = 0
@@ -157,6 +159,9 @@ class PlaneWar:
         self.banner_timer = 0
         self.focused = False
         self.particles = []
+        self.kills_since_drop = 0
+        self.drone_dropped_this_stage = False
+        self.boss_enrage_announced = False
 
     def begin_stage(self, stage):
         self.stage = stage
@@ -166,6 +171,9 @@ class PlaneWar:
         self.banner = self.t(f"第 {stage} 关", f"STAGE {stage}")
         self.banner_timer = 110
         self.focused = False
+        self.kills_since_drop = 0
+        self.drone_dropped_this_stage = False
+        self.boss_enrage_announced = False
 
     def start_run(self, stage):
         self.reset_run(stage)
@@ -234,9 +242,15 @@ class PlaneWar:
             elif e.key == pygame.K_q and self.state == self.PLAY:
                 self.use_bomb()
 
-            elif e.key == pygame.K_m and self.state == self.START:
+            elif e.key == pygame.K_m and self.state in (self.START, self.PLAY, self.PAUSE):
                 self.control_mode = 1 - self.control_mode
                 self.save_progress()
+                if self.state != self.START:
+                    self.banner = self.t(
+                        "操作：鼠标" if self.control_mode == 1 else "操作：键盘",
+                        "CONTROL: MOUSE" if self.control_mode == 1 else "CONTROL: KEYBOARD",
+                    )
+                    self.banner_timer = 70
 
             elif self.state == self.START and e.key in (
                     pygame.K_LEFT, pygame.K_a, pygame.K_RIGHT, pygame.K_d):
@@ -268,6 +282,7 @@ class PlaneWar:
     def spawn_boss(self):
         self.boss_spawned = True
         self.boss = Boss(self.stage)
+        self.boss_enrage_announced = False
         self.banner = self.t("BOSS 来袭", "BOSS INCOMING")
         self.banner_timer = 90
 
@@ -275,8 +290,14 @@ class PlaneWar:
         self.score += en.score
         self.energy = min(ENERGY["max"], self.energy + ENERGY["kill_gain"].get(en.kind, 0))
         self.boom(en.rect.centerx, en.rect.centery, ORANGE, 8 + en.score // 15)
-        if random.random() < power_drop_chance(en.kind, self.stage):
-            self.powers.add(PowerBall(roll_powerup(), en.rect.center))
+        self.kills_since_drop += 1
+        if (self.kills_since_drop >= DROP_PITY_KILLS
+                or random.random() < power_drop_chance(en.kind, self.stage)):
+            kind = "drone" if not self.drone_dropped_this_stage else roll_powerup()
+            if kind == "drone":
+                self.drone_dropped_this_stage = True
+            self.powers.add(PowerBall(kind, en.rect.center))
+            self.kills_since_drop = 0
 
     def on_boss_killed(self):
         boss = self.boss
@@ -346,7 +367,11 @@ class PlaneWar:
         self.focused = focused
 
         if self.control_mode == 1:
-            p.rect.center = pygame.mouse.get_pos()
+            if pygame.mouse.get_focused():
+                pos = pygame.mouse.get_pos()
+                if self.screen.get_rect().collidepoint(pos):
+                    self.mouse_target = pos
+            p.rect.center = self.mouse_target
         else:
             speed = p.speed * (PLAYER["focus_factor"] if focused else 1.0)
             dx = (1 if (keys[pygame.K_RIGHT] or keys[pygame.K_d]) else 0) - (
@@ -394,6 +419,11 @@ class PlaneWar:
         self.powers.update()
         if self.boss is not None:
             self.boss.update(self.enemy_bullets, p.rect.center)
+            if self.boss.enraged and not self.boss_enrage_announced:
+                self.boss_enrage_announced = True
+                self.banner = self.t("BOSS 狂暴！", "BOSS ENRAGED!")
+                self.banner_timer = 100
+                self.boom(self.boss.rect.centerx, self.boss.rect.centery, YELLOW, 20)
 
         hits = pygame.sprite.groupcollide(self.enemies, self.bullets, False, True)
         for en, hit_bullets in hits.items():
@@ -556,10 +586,12 @@ class PlaneWar:
             self.draw_play()
         elif self.state == self.PAUSE:
             self.draw_play()
+            mode_label = self.t("鼠标", "Mouse") if self.control_mode == 1 else self.t("键盘", "Keyboard")
             self.draw_overlay(
                 self.t("暂停", "PAUSED"),
                 [
                     (self.t(f"得分：{self.score}", f"Score: {self.score}"), 24, WHITE),
+                    (self.t(f"M 切换操作：当前 {mode_label}", f"M control: {mode_label}"), 18, LIGHT_BLUE),
                     (self.t("P / 回车 继续", "P / ENTER resume"), 20, GREY),
                     (self.t("Esc 返回主菜单", "ESC back to menu"), 20, GREY),
                 ],
