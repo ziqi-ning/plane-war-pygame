@@ -223,7 +223,7 @@ class EnemyBullet(pygame.sprite.Sprite):
         "wave": "bullet_wave.png",
         "homing": "bullet_homing.png",
         "split": "bullet_split.png",
-        "accelerate": "bullet_enemy.png",
+        "accelerate": "bullet_accelerate.png",
         "mine": "bullet_mine.png",
         "bounce": "bullet_bounce.png",
         "curve": "bullet_curve.png",

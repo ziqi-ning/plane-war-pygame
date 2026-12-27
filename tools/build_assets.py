@@ -162,6 +162,7 @@ def build_projectiles():
     save(zapper, "bullet_player.png")
     save(hue_shift(zapper, -0.35), "bullet_drone.png")
     save(orb_icon(14, (34, 8, 50), (196, 54, 208), (255, 150, 232)), "bullet_enemy.png")
+    save(orb_icon(14, (10, 14, 60), (60, 80, 230), (160, 190, 255)), "bullet_accelerate.png")
     save(orb_icon(14, (6, 36, 50), (40, 180, 200), (150, 245, 255)), "bullet_wave.png")
     save(orb_icon(14, (50, 10, 10), (220, 60, 40), (255, 180, 120)), "bullet_homing.png")
     save(orb_icon(22, (30, 6, 40), (160, 40, 200), (230, 150, 255)), "bullet_split.png")

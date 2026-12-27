@@ -396,6 +396,7 @@ def test_asset_files_exist_with_expected_sizes():
         "bullet_player.png": (6, 32),
         "bullet_drone.png": (6, 32),
         "bullet_enemy.png": (14, 14),
+        "bullet_accelerate.png": (14, 14),
         "bullet_wave.png": (14, 14),
         "bullet_homing.png": (14, 14),
         "bullet_split.png": (22, 22),
