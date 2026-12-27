@@ -12,7 +12,20 @@ from docx.shared import Cm, Pt, RGBColor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 IMAGES = os.path.join(ROOT, "docs", "images")
-OUT = os.path.join(ROOT, "docs", "开题报告.docx")
+OUT_DIR = os.path.join(ROOT, "docs", "个人材料")
+STUDENTS = [
+    ("宁梓淇", ["覃亚鹏", "张灵彬"]),
+    ("覃亚鹏", ["宁梓淇", "张灵彬"]),
+    ("张灵彬", ["宁梓淇", "覃亚鹏"]),
+]
+ROLES = {
+    "宁梓淇": ("玩家操作、小怪系统与全局数值",
+              "Player 移动与 Shift 精准模式、小怪路径与开火方式、ENEMY_SPECS / FORMATION_TABLE 等数值表及相关测试。"),
+    "覃亚鹏": ("整体玩法规则、关卡流程、数值平衡、道具系统与全模块集成",
+              "PlaneWar 状态机与关卡推进、BOSS 技能表与平衡调参、道具与僚机、存档及整体联调。"),
+    "张灵彬": ("竞品调研、素材整理、测试与文档",
+              "开源项目对比、CC0 素材贴图与背景处理、自动游玩与回归测试补充、README / CREDITS 及报告整理。"),
+}
 
 doc = Document()
 
@@ -257,7 +270,7 @@ def setup():
     para_bottom_border(header, sz=12)
 
 
-def build_cover():
+def build_cover(student):
     para("（2026-2027 学年第 1 学期）", size=16, bold=True, align=WD_ALIGN_PARAGRAPH.RIGHT,
          indent=False, before=6, after=30)
     para("重庆理工大学本科生课程设计论文", size=24, bold=True, font="楷体",
@@ -305,7 +318,7 @@ def build_cover():
     label(table.rows[4].cells[0], "所在学院")
     value(table.rows[4].cells[1], ["电气与电子工程学院"])
     label(table.rows[5].cells[0], "姓  名")
-    value(table.rows[5].cells[1], ["　　　　　　　　　　　　　　"])
+    value(table.rows[5].cells[1], [f"{student}　　　　　　　　　　"])
     label(table.rows[6].cells[0], "学  号")
     value(table.rows[6].cells[1], ["　　　　　　　　　　　　　　"])
 
@@ -338,14 +351,14 @@ def build_cover():
     doc.add_page_break()
 
 
-def build_body():
+def build_body(student, teammates):
     para("基于 Python + Pygame 的《飞机大战》",
          size=16, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False,
          before=0, after=0, line_spacing=1.4)
     para("游戏设计与实现",
          size=16, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False,
          before=0, after=6, line_spacing=1.4)
-    para("组员：________    ________    ________",
+    para(f"组员：{teammates[0]}    {teammates[1]}",
          size=14, bold=True, align=WD_ALIGN_PARAGRAPH.CENTER, indent=False, after=10)
 
     doc.add_heading("一、设计目的与意义", level=1)
@@ -492,13 +505,10 @@ def build_body():
 
     doc.add_heading("五、成员分工", level=1)
     para("项目按照课程任务划分为两条主线：玩家操作、小怪系统与全局数值，以及整体玩法规则、关卡流程、"
-         "数值平衡、道具系统与全模块集成。结合调研、测试和文档工作，小组分工如下（姓名处可按实际填写）：")
-    bullet("成员一（________）：负责玩家操作、小怪系统与全局数值。包括 Player 移动与 Shift 精准模式、"
-           "小怪路径与开火方式、ENEMY_SPECS / FORMATION_TABLE 等数值表及相关测试。", font="宋体")
-    bullet("成员二（________）：负责整体玩法规则、关卡流程、数值平衡、道具系统与全模块集成。"
-           "包括 PlaneWar 状态机与关卡推进、BOSS 技能表与平衡调参、道具与僚机、存档及整体联调。", font="宋体")
-    bullet("成员三（________）：负责竞品调研、素材整理、测试与文档。包括开源项目对比、CC0 素材贴图与"
-           "背景处理、自动游玩与回归测试补充、README / CREDITS 及报告整理。", font="宋体")
+         "数值平衡、道具系统与全模块集成。结合调研、测试和文档工作，小组分工如下：")
+    for name in ("宁梓淇", "覃亚鹏", "张灵彬"):
+        role, detail = ROLES[name]
+        bullet(f"{name}（{role}）：{detail}", font="宋体")
     bullet("全体成员：参与每周讨论、试玩反馈、问题复盘、演示排练与答辩准备。", font="宋体")
     para("协作方式上，小组以 Git 进行小步提交和版本管理，以 balance.py 的数据表和 README 作为接口约定，"
          "以 pytest 回归测试保证改动质量；计划安排为：前期调研与原型，中期完成核心玩法、内容和自动演示，"
@@ -529,12 +539,16 @@ def build_body():
 
 
 def main():
-    setup()
-    build_cover()
-    build_body()
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    doc.save(OUT)
-    print("saved", OUT)
+    os.makedirs(OUT_DIR, exist_ok=True)
+    for student, teammates in STUDENTS:
+        global doc
+        doc = Document()
+        setup()
+        build_cover(student)
+        build_body(student, teammates)
+        out = os.path.join(OUT_DIR, f"开题报告-{student}.docx")
+        doc.save(out)
+        print("saved", out)
 
 
 if __name__ == "__main__":
